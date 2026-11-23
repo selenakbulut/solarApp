@@ -48,9 +48,9 @@ class ForecastRepository:
             connection.executemany("""
                 INSERT INTO forecast_hour_inputs
                 (run_id, forecast_time, temperature, wind_speed, cloud_cover,
-                 shortwave_radiation, tilted_radiation) VALUES (?, ?, ?, ?, ?, ?, ?)
+                 shortwave_radiation, tilted_radiation, precipitation_mm) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """, [(run_id, row['forecast_time'], *(row.get(key) for key in
-                   ('temperature', 'wind_speed', 'cloud_cover', 'shortwave_radiation', 'tilted_radiation')))
+                   ('temperature', 'wind_speed', 'cloud_cover', 'shortwave_radiation', 'tilted_radiation', 'precipitation_mm')))
                   for row in hourly])
         return run_id
 
@@ -79,7 +79,8 @@ class ForecastRepository:
                        COALESCE(i.wind_speed, w.wind_speed) AS wind_speed,
                        COALESCE(i.cloud_cover, w.cloud_cover) AS cloud_cover,
                        COALESCE(i.shortwave_radiation, w.shortwave_radiation) AS shortwave_radiation,
-                       COALESCE(i.tilted_radiation, w.tilted_radiation) AS tilted_radiation
+                       COALESCE(i.tilted_radiation, w.tilted_radiation) AS tilted_radiation,
+                       i.precipitation_mm
                 FROM forecast_results f JOIN forecast_runs r ON r.id=f.run_id
                 LEFT JOIN forecast_hour_inputs i ON i.run_id=f.run_id AND i.forecast_time=f.forecast_time
                 LEFT JOIN weather_data w ON w.site_id=r.site_id AND w.forecast_time=f.forecast_time

@@ -28,6 +28,16 @@ def initialize_database(db_path):
     initialize_legacy_schema(db_path)
     with transaction(db_path) as connection:
         connection.executescript((Path(__file__).with_name("schema.sql")).read_text())
+        connection.execute("BEGIN IMMEDIATE")
+        for table, columns in (
+            ('weather_cache_hours', [('precipitation_mm', 'REAL'),
+                                     ('precipitation_requested', 'INTEGER NOT NULL DEFAULT 0')]),
+            ('forecast_hour_inputs', [('precipitation_mm', 'REAL')]),
+        ):
+            existing = {row['name'] for row in connection.execute(f"PRAGMA table_info({table})")}
+            for column, definition in columns:
+                if column not in existing:
+                    connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
         connection.execute("""
             INSERT OR IGNORE INTO weather_cache_hours (
                 kind, latitude, longitude, timezone, tilt, azimuth, weather_time,

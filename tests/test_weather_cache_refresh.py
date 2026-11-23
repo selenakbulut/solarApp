@@ -40,7 +40,8 @@ def test_six_hour_refresh_preserves_saved_and_legacy_inputs(system):
     with transaction(system.settings.db_path) as db:
         # Simulate a legacy run that relies on weather_data instead of snapshots.
         db.execute('DELETE FROM forecast_hour_inputs WHERE run_id=?', (first['run']['id'],))
-    assert system.client.get(f"/forecasts/{first['run']['id']}").json()['hourly'] == first['hourly']
+    legacy = system.client.get(f"/forecasts/{first['run']['id']}").json()['hourly']
+    assert legacy == [{**row, 'precipitation_mm': None} for row in first['hourly']]
     assert count(system, 'raw_api_responses') == 2
     create(system)
     assert len(system.calls) == 2
@@ -102,3 +103,55 @@ def test_archive_boundary_uses_local_production_day():
 def test_unknown_or_future_fetch_time_is_refreshed(stamp):
     now = datetime(2026, 11, 10, tzinfo=timezone.utc)
     assert _needs_refresh({'weather_time': '2026-11-11T12:00', 'fetched_at': stamp}, 'forecast', now, now.date())
+
+
+@pytest.mark.parametrize('source,day', [('forecast', '2026-10-27'), ('historical', '2026-10-10')])
+def test_precipitation_export_interval_cache_and_legacy_run(system, source, day):
+    import csv
+    from io import BytesIO, StringIO
+
+    from openpyxl import load_workbook
+    from backend.database import initialize_database
+    from backend.services.weather import ARCHIVE_URL, FORECAST_URL
+
+    request = dict(source=source, start_date=day, end_date=day)
+    old = create(system, **request)
+    old_path = f"/forecasts/{old['run']['id']}"
+    with transaction(system.settings.db_path) as db:
+        # Recreate the pre-upgrade schema, retaining the forecast and its inputs.
+        db.execute("ALTER TABLE forecast_hour_inputs DROP COLUMN precipitation_mm")
+        db.execute("ALTER TABLE weather_cache_hours DROP COLUMN precipitation_mm")
+        db.execute("ALTER TABLE weather_cache_hours DROP COLUMN precipitation_requested")
+    initialize_database(system.settings.db_path)
+    initialize_database(system.settings.db_path)
+
+    def wet_response(url, *, params, timeout):
+        assert url == (FORECAST_URL if source == 'forecast' else ARCHIVE_URL)
+        assert 'precipitation' in params['hourly'].split(',')
+        assert params['precipitation_unit'] == 'mm'
+        system.calls.append((url, params))
+        payload = fake_weather(params)
+        for i, stamp in enumerate(payload['hourly']['time']):
+            if stamp.endswith('T13:00'):
+                payload['hourly']['precipitation'][i] = 2.4
+            elif stamp.endswith('T14:00'):
+                payload['hourly']['precipitation'][i] = None
+        return SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: payload)
+
+    system.app.state.weather.http_get = wet_response
+    new = create(system, **request)
+    assert new['weather_access'] == 'open_meteo'
+    assert create(system, **request)['weather_access'] == 'cache'
+    assert len(system.calls) == 2
+    assert [r['predicted_energy_kwh'] for r in new['hourly']] == [r['predicted_energy_kwh'] for r in old['hourly']]
+    assert all(r['precipitation_mm'] is None for r in system.client.get(old_path).json()['hourly'])
+    assert new['hourly'][12]['forecast_time'] == day + 'T12:00'
+    assert [r['precipitation_mm'] for r in new['hourly'][11:14]] == [0, 2.4, None]
+    path = f"/forecasts/{new['run']['id']}/export"
+    rows = list(csv.DictReader(StringIO(system.client.get(path).content.decode('utf-8-sig'))))
+    assert float(rows[12]['precipitation_mm']) == 2.4 and rows[13]['precipitation_mm'] == ''
+    book = load_workbook(BytesIO(system.client.get(path + '?format=xlsx').content), read_only=True)
+    sheet = book['Saatlik Tahminler']
+    col = next(sheet.values).index('precipitation_mm') + 1
+    assert sheet.cell(14, col).value == 2.4 and sheet.cell(15, col).value is None
+    book.close()

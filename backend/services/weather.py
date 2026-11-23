@@ -14,7 +14,7 @@ GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FIELDS = {
     'temperature': 'temperature_2m', 'wind_speed': 'wind_speed_10m',
     'cloud_cover': 'cloud_cover', 'shortwave_radiation': 'shortwave_radiation',
-    'tilted_radiation': 'global_tilted_irradiance',
+    'tilted_radiation': 'global_tilted_irradiance', 'precipitation_mm': 'precipitation',
 }
 
 FORECAST_CACHE_TTL = timedelta(hours=6)
@@ -98,14 +98,14 @@ class WeatherService:
             now = self.clock()
             local_today = now.astimezone(ZoneInfo(site['timezone'])).date()
             present = {row['weather_time'] for row in cached
-                       if not _needs_refresh(row, kind, now, local_today)}
+                       if row['precipitation_requested'] and not _needs_refresh(row, kind, now, local_today)}
             missing_days = sorted({hour[:10] for hour in expected if hour not in present})
             source = 'cache'
             refreshed = {}
             for first_day, last_day in _consecutive_days(missing_days):
                 params = {
                     'latitude': site['latitude'], 'longitude': site['longitude'],
-                    'hourly': ','.join(FIELDS.values()), 'tilt': site['tilt'],
+                    'hourly': ','.join(FIELDS.values()), 'precipitation_unit': 'mm', 'tilt': site['tilt'],
                     'azimuth': site['azimuth'], 'timezone': site['timezone'],
                     'start_date': first_day, 'end_date': last_day,
                 }
@@ -118,7 +118,8 @@ class WeatherService:
                 fetched_at = self.clock().isoformat()
                 hourly = payload['hourly']
                 rows = [dict(weather_time=hour, fetched_at=fetched_at,
-                             **{key: float(hourly[field][i]) for key, field in FIELDS.items()})
+                             precipitation_requested=True,
+                             **{key: hourly[field][i] for key, field in FIELDS.items()})
                         for i, hour in enumerate(hourly['time'])]
                 elevation = payload.get('elevation')
                 if not isinstance(elevation, (int, float)) or not math.isfinite(elevation):
@@ -158,6 +159,11 @@ def _validate_weather(payload):
         values = hourly.get(field)
         if not isinstance(values, list) or len(values) != len(times):
             raise ValueError(f"Eksik hava alanı: {field}")
+        if field == 'precipitation':
+            # A missing provider observation is different from a dry hour.
+            values = [x for x in values if x is not None]
+            if any(isinstance(x, (int, float)) and x < 0 for x in values):
+                raise ValueError("Yağış miktarı negatif olamaz.")
         if any(isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) for x in values):
             raise ValueError(f"Geçersiz hava değeri: {field}")
     return payload

@@ -20,6 +20,7 @@ def fake_weather(params):
     return {'elevation': 850.0, 'hourly': {
         'time': times, 'temperature_2m': [20.0] * len(times),
         'wind_speed_10m': [5.0] * len(times), 'cloud_cover': [40.0] * len(times),
+        'precipitation': [0.0] * len(times),
         'shortwave_radiation': radiation, 'global_tilted_irradiance': radiation,
     }}
 

@@ -50,7 +50,7 @@ class WeatherRepository:
         with transaction(self.db_path) as connection:
             return [dict(row) for row in connection.execute("""
                 SELECT weather_time, temperature, wind_speed, cloud_cover,
-                       shortwave_radiation, tilted_radiation, fetched_at
+                       shortwave_radiation, tilted_radiation, fetched_at, precipitation_mm, precipitation_requested
                 FROM weather_cache_hours
                 WHERE kind=? AND latitude=? AND longitude=? AND timezone=?
                   AND tilt=? AND azimuth=? AND weather_time>=? AND weather_time<=?
@@ -63,19 +63,20 @@ class WeatherRepository:
                 INSERT INTO weather_cache_hours
                 (kind, latitude, longitude, timezone, tilt, azimuth, weather_time,
                  temperature, wind_speed, cloud_cover, shortwave_radiation,
-                 tilted_radiation, fetched_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 tilted_radiation, fetched_at, precipitation_mm, precipitation_requested)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(kind, latitude, longitude, timezone, tilt, azimuth, weather_time)
                 DO UPDATE SET
                     temperature=excluded.temperature, wind_speed=excluded.wind_speed,
-                    cloud_cover=excluded.cloud_cover,
+                    cloud_cover=excluded.cloud_cover, precipitation_mm=excluded.precipitation_mm,
+                    precipitation_requested=excluded.precipitation_requested,
                     shortwave_radiation=excluded.shortwave_radiation,
                     tilted_radiation=excluded.tilted_radiation, fetched_at=excluded.fetched_at
                 WHERE julianday(excluded.fetched_at) >= julianday(weather_cache_hours.fetched_at)
                    OR julianday(weather_cache_hours.fetched_at) IS NULL
             """, [(*key, *(row[name] for name in (
                 'weather_time', 'temperature', 'wind_speed', 'cloud_cover',
-                'shortwave_radiation', 'tilted_radiation', 'fetched_at'
+                'shortwave_radiation', 'tilted_radiation', 'fetched_at', 'precipitation_mm', 'precipitation_requested'
             ))) for row in rows])
             # Preserve legacy inputs used by saved runs without forecast_hour_inputs.
             # The authoritative renewable cache is weather_cache_hours above.
