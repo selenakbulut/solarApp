@@ -42,6 +42,7 @@ def save_forecast(path, slot, result):
         'run_id': run['id'],
         'created_at': run['created_at'],
         'model_version': run['model_version'],
+        'timestamp_semantics': result['metadata']['timestamp_semantics'],
         'weather_fetched_at': result['metadata']['weather_fetched_at'],
     }
     hourly = result['hourly']

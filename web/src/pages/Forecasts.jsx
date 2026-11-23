@@ -101,7 +101,7 @@ function KentparkForecastAccuracy({ runId }) {
           <h2>Tahmin başarı oranı</h2>
           <Tabs value={mode} onChange={setMode} label="Başarı oranı görünümü" options={[{ value: 'hourly', label: 'Saatlik' }, { value: 'daily', label: 'Günlük' }]} />
         </div>
-        {daily && <p className="muted">Günlük karşılaştırma eşleşen saatlerin toplamıyla yapılır. Eşleşme yoksa günün tahmin toplamı gösterilir. 00:00 bitişli saat önceki üretim gününe dahildir.</p>}
+        {daily && <p className="muted">Günlük karşılaştırma eşleşen saatlerin toplamıyla yapılır. Eşleşme yoksa günün tahmin toplamı gösterilir. 00:00 yeni üretim gününün ilk saatidir.</p>}
         <DataTable key={`${runId}-${mode}`} rows={daily ? data.daily : data.hourly} columns={[
           daily ? 'date' : 'forecast_time',
           { key: 'selected_energy_kwh', label: 'Tahmini üretim (kWh)' },
@@ -126,10 +126,7 @@ function ForecastResult({ result, site, onNavigate }) {
   const peak = Math.max(...hourly.map(row => row.average_power_kw || 0), 0);
   const energyUnit = total >= 10000 ? 'MWh' : 'kWh';
   const energyDivisor = total >= 10000 ? 1000 : 1;
-  const rows = chartDay === 'all' ? hourly : hourly.filter(row => {
-    const d = new Date(row.forecast_time); d.setHours(d.getHours() - 1);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` === chartDay;
-  });
+  const rows = chartDay === 'all' ? hourly : hourly.filter(row => row.forecast_time.slice(0, 10) === chartDay);
   const fetched = metadata.weather_fetched_at;
   const weatherAge = fetched ? (Date.now() - new Date(/Z|[+-]\d\d:\d\d$/.test(fetched) ? fetched : `${fetched}Z`).getTime()) / 3600000 : null;
   return <>
@@ -143,7 +140,7 @@ function ForecastResult({ result, site, onNavigate }) {
     <div className="forecast-workspace">
       <Panel title="Saatlik üretim profili" description={`${dateLabel(hourly[0]?.forecast_time, { year: 'numeric' })} - ${dateLabel(hourly.at(-1)?.forecast_time, { year: 'numeric' })}`} className="chart-panel" action={<label className="compact-select"><span className="sr-only">Grafik üretim günü</span><select value={chartDay} onChange={e => setChartDay(e.target.value)}><option value="all">Tüm günler</option>{daily.map(day => <option key={day.date} value={day.date}>{dateLabel(day.date)}</option>)}</select></label>}>
         <EnergyChart data={rows} radiation={radiation} height={280} />
-        <div className="chart-footnote"><span><Info size={14} />15:00 etiketi, 14:00-15:00 aralığını gösterir.</span><label className="checkbox-row"><input type="checkbox" checked={radiation} onChange={e => setRadiation(e.target.checked)} />Işınımı göster</label></div>
+        <div className="chart-footnote"><span><Info size={14} />12:00 etiketi, 12:00–13:00 aralığını gösterir.</span><label className="checkbox-row"><input type="checkbox" checked={radiation} onChange={e => setRadiation(e.target.checked)} />Işınımı göster</label></div>
       </Panel>
       <Panel title="Günlük üretim" description="Üretim günü bazında özet" className="daily-panel">
         <div className="daily-list">{daily.map((day, i) => <button key={day.date} className={`daily-row ${chartDay === day.date ? 'active' : ''}`} onClick={() => setChartDay(chartDay === day.date ? 'all' : day.date)} aria-pressed={chartDay === day.date}>
@@ -151,7 +148,7 @@ function ForecastResult({ result, site, onNavigate }) {
           <b>{number(day.predicted_energy_kwh / energyDivisor, 1)}<small>{energyUnit}</small></b>
         </button>)}</div>
         <div className="daily-total"><span>Toplam tahmini üretim</span><strong>{number(total / energyDivisor, 2)} {energyUnit}</strong></div>
-        <p className="daily-explanation">Günlük toplamlar aralık başlangıcına göre hesaplanır. 00:00 önceki güne dahildir.</p>
+        <p className="daily-explanation">Günlük toplamlar aralık başlangıcına göre hesaplanır. 00:00 yeni günün ilk saatidir.</p>
       </Panel>
     </div>
     <div className="result-context">

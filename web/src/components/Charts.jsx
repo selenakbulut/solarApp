@@ -25,6 +25,6 @@ export function EnergyChart({ data = [], timeKey = 'forecast_time', series = [{ 
         {radiation && <Line yAxisId="radiation" type="monotone" dataKey="tilted_radiation" name="Işınım" stroke="var(--color-accent)" strokeWidth={1.8} strokeDasharray="5 4" dot={false} isAnimationActive={false} />}
       </ComposedChart>
     </ResponsiveContainer></div>
-    <div className="chart-legend">{series.map(s => <span key={s.key}><i className="legend-line" style={{ background: s.color }} />{s.label}</span>)}{radiation && <span><i className="legend-line legend-radiation" />Işınım</span>}<span className="chart-legend-note">Saatler aralık bitişini gösterir</span></div>
+    <div className="chart-legend">{series.map(s => <span key={s.key}><i className="legend-line" style={{ background: s.color }} />{s.label}</span>)}{radiation && <span><i className="legend-line legend-radiation" />Işınım</span>}<span className="chart-legend-note">Saatler aralık başlangıcını gösterir</span></div>
   </div>;
 }

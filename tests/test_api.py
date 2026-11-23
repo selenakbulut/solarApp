@@ -33,8 +33,8 @@ def test_create_complete_72_hours_and_daily_totals(system, site_id):
     data = create(system, site_id)
     assert data['run']['site_id'] == site_id
     assert len(data['hourly']) == 72
-    assert data['hourly'][0]['forecast_time'] == '2026-10-27T01:00'
-    assert data['hourly'][-1]['forecast_time'] == '2026-10-30T00:00'
+    assert data['hourly'][0]['forecast_time'] == '2026-10-27T00:00'
+    assert data['hourly'][-1]['forecast_time'] == '2026-10-29T23:00'
     assert len(data['daily']) == 3
     assert all(day['hour_count'] == 24 and day['complete_day'] for day in data['daily'])
     assert sum(x['predicted_energy_kwh'] for x in data['hourly']) == pytest.approx(
@@ -44,7 +44,7 @@ def test_create_complete_72_hours_and_daily_totals(system, site_id):
         # The Kentpark October candidate can borrow energy from the next daylight hour.
         if row['tilted_radiation'] == 0 and (site_id != 13 or hour <= 7 or hour >= 19):
             assert row['predicted_energy_kwh'] == 0
-    assert data['metadata']['timestamp_semantics'] == 'interval_end'
+    assert data['metadata']['timestamp_semantics'] == 'interval_start'
 
 
 def test_full_response_stored_and_repeat_uses_cache_and_preserves_versions(system):
@@ -146,7 +146,7 @@ def test_actual_start_end_alignment_units_and_rollback(system):
     ]})
     assert response.status_code == 200
     assert system.client.get('/sites/12/actuals').json() == [
-        {'production_time': '2026-10-20T15:00', 'actual_energy_kwh': 1000}]
+        {'production_time': '2026-10-20T14:00', 'actual_energy_kwh': 1000}]
     invalid = system.client.post('/actuals/import', json={'rows': [
         {'site_id': 12, 'production_time': '2026-10-20T16:00', 'actual_energy_kwh': 10},
         {'site_id': 12, 'production_time': '2026-10-20T17:30', 'actual_energy_kwh': 10},
@@ -235,3 +235,51 @@ def test_timezone_aware_actual_is_converted_to_site_time(system):
     row = {'site_id': 12, 'production_time': '2026-10-20T23:00:00+00:00', 'actual_energy_kwh': 10}
     assert system.client.post('/actuals/import', json={'rows': [row]}).status_code == 200
     assert system.client.get('/sites/12/actuals').json()[0]['production_time'] == '2026-10-21T02:00'
+
+
+def test_saved_end_hour_matches_new_start_import_and_export(system):
+    import csv
+    from io import StringIO
+
+    forecast = create(system, site_id=13)
+    run_id = forecast['run']['id']
+    assert forecast['run']['model_version'] == 'v2.0-hourly-start'
+    start, end = '2026-10-27T12:00', '2026-10-27T13:00'
+    with transaction(system.settings.db_path) as db:
+        # Simulate a pre-v2 run with a meter reading already stored by the old application.
+        db.execute("UPDATE forecast_runs SET model_version='v1.2-hourly-conditions' WHERE id=?", (run_id,))
+        energy = db.execute("SELECT predicted_energy_kwh FROM forecast_results WHERE run_id=? AND forecast_time=?",
+                            (run_id, end)).fetchone()[0]
+        db.execute("INSERT INTO actual_production(site_id,production_time,actual_energy_kwh) VALUES (13,?,?)",
+                   (end, energy))
+    path = f'/forecasts/{run_id}'
+    client = system.client
+    for body in ({'timestamp_label': 'end', 'rows': [{'site_id': 13, 'production_time': end, 'actual_energy_kwh': energy}]},
+                 {'rows': [{'site_id': 13, 'production_time': start, 'actual_energy_kwh': energy}]}):
+        assert client.post('/actuals/import', json=body).json()['timestamp_semantics'] == 'interval_start'
+        assert count(system, 'actual_production') == 1
+    assert client.get('/sites/13/actuals').json()[0]['production_time'] == start
+    rows = client.get(path + '/comparison').json()
+    assert [(r['forecast_time'], r['error_kwh']) for r in rows['hourly']] == [(start, 0)]
+    assert rows['hour_of_day'][0]['hour'] == '12'
+    preview = client.get(path + '/kentpark-candidate').json()
+    assert preview['matched_hours'] == 1
+    assert next(r for r in preview['hourly'] if r['forecast_time'] == start)['selected_success_percent'] == 100
+    exported = list(csv.DictReader(StringIO(client.get(path + '/export').content.decode('utf-8-sig'))))
+    row = next(r for r in exported if r['forecast_time'] == start)
+    assert float(row['predicted_energy_kwh']) == pytest.approx(energy)
+    assert row['timestamp_semantics'] == 'interval_start'
+
+
+@pytest.mark.parametrize(('now', 'expected'), [
+    ('2026-10-26T09:00:00+00:00', '2026-10-26T12:00'),
+    ('2026-10-26T09:01:00+00:00', '2026-10-26T13:00'),
+])
+def test_today_begins_with_first_complete_interval(system, now, expected):
+    system.now[0] = datetime.fromisoformat(now)
+    result = create(system, start_date='2026-10-26', end_date='2026-10-26')
+    assert result['hourly'][0]['forecast_time'] == expected
+    assert result['hourly'][-1]['forecast_time'] == '2026-10-26T23:00'
+    listed = system.client.get('/sites/12/forecasts').json()[0]
+    assert listed['first_time'] == expected
+    assert listed['last_time'] == '2026-10-26T23:00'

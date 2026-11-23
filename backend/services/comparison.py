@@ -70,7 +70,8 @@ class ComparisonService:
             for key in ('predicted_energy_kwh', 'actual_energy_kwh'):
                 day[key] += row[key]
             day['hour_count'] += 1
-            by_hour[row['forecast_time'][11:13]].append(row)
+            start = datetime.fromisoformat(row['forecast_time']) - timedelta(hours=1)
+            by_hour[start.strftime('%H')].append(row)
             cloud = row.get('cloud_cover')
             label = 'Bilinmiyor' if cloud is None else 'Açık' if cloud < 20 else 'Parçalı bulutlu' if cloud < 70 else 'Kapalı'
             by_weather[label].append(row)

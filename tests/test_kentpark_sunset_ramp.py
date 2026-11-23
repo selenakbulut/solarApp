@@ -9,6 +9,34 @@ from backend.services import kentpark_candidate
 from tests.conftest import fake_weather
 
 
+def legacy_run(system, site_id, days):
+    """Build the archived monthly model fixture; new API runs use the general model."""
+    from datetime import timedelta
+    from backend.services.forecasts import interval_labels
+
+    site = system.app.state.sites.get(site_id)
+    tomorrow = system.now[0].astimezone(ZoneInfo(site['timezone'])).date() + timedelta(days=1)
+    stamps = interval_labels(tomorrow, tomorrow + timedelta(days=days - 1))
+    weather, _ = system.app.state.weather.ensure_hours(site, 'forecast', stamps)
+    def calculate(radiation, temperature):
+        return calculate_production(radiation, temperature, site['panel_count'] * site['panel_power_wp'] / 1000,
+                                    site['ac_power_kw'], site['site_age_years'])
+    hours = []
+    for row in weather:
+        energy, clipping = calculate(row['tilted_radiation'], row['temperature'])
+        hours.append({**row, 'forecast_time': row['weather_time'], 'predicted_energy_kwh': energy,
+                      'clipping_loss_kwh': clipping, 'cell_temperature': row['temperature']})
+    version = 'v1.0'
+    if site_id == 13:
+        version = kentpark_candidate.KENTPARK_MONTHLY_VERSION
+        bases = {datetime.fromisoformat(row['forecast_time']): row['predicted_energy_kwh'] for row in hours}
+        for row in hours:
+            row['predicted_energy_kwh'] = kentpark_candidate.monthly_forecast_energy(
+                site, row, bases, calculate, 7350)
+    run_id = system.app.state.runs.save(site, hours, None, -0.004, 'forecast', model_version=version)
+    return system.client.get(f'/forecasts/{run_id}').json()
+
+
 def test_october_model_applies_only_to_kentpark_hourly_results(system, monkeypatch):
     def sunset(day, lat, lon, zone):
         return datetime(day.year, day.month, day.day, 17, 45, tzinfo=ZoneInfo(zone))
@@ -27,14 +55,12 @@ def test_october_model_applies_only_to_kentpark_hourly_results(system, monkeypat
 
     system.app.state.weather.http_get = get_weather
     for site_id in (13, 12):
-        response = system.client.post('/forecasts', json={'site_id': site_id, 'forecast_days': 1})
-        assert response.status_code == 201
-        result = response.json()
+        result = legacy_run(system, site_id, 1)
         expected_version = kentpark_candidate.KENTPARK_MONTHLY_VERSION if site_id == 13 else 'v1.0'
         assert result['run']['model_version'] == expected_version
         run = result['run']
         hourly = {row['forecast_time'][-5:]: row for row in result['hourly']}
-        for hour, kentpark_factor in [('09:00', 1), ('12:00', 1), ('17:00', 19 / 28), ('18:00', 0)]:
+        for hour, kentpark_factor in [('08:00', 1), ('11:00', 1), ('16:00', 19 / 28), ('17:00', 0)]:
             row = hourly[hour]
             base, _ = calculate_production(
                 row['tilted_radiation'], row['temperature'],
@@ -45,7 +71,7 @@ def test_october_model_applies_only_to_kentpark_hourly_results(system, monkeypat
             factor = kentpark_factor if site_id == 13 else 1
             expected = base
             if site_id == 13:
-                if hour == '17:00':
+                if hour == '16:00':
                     next_base = calculate_production(15, 20, 9819.7, 7500, 3)[0]
                     expected += kentpark_candidate.OCTOBER_TIMING_WEIGHT * (next_base - base)
                 expected *= factor
@@ -53,8 +79,8 @@ def test_october_model_applies_only_to_kentpark_hourly_results(system, monkeypat
         if site_id == 13:
             preview = system.client.get(f"/forecasts/{run['id']}/kentpark-candidate")
             assert preview.status_code == 200
-            row = next(row for row in preview.json()['hourly'] if row['forecast_time'].endswith('T17:00'))
-            assert row['selected_energy_kwh'] == hourly['17:00']['predicted_energy_kwh']
+            row = next(row for row in preview.json()['hourly'] if row['forecast_time'].endswith('T16:00'))
+            assert row['selected_energy_kwh'] == hourly['16:00']['predicted_energy_kwh']
             assert row['selected_model'] == kentpark_candidate.OCTOBER_MODEL
 
 
@@ -75,23 +101,21 @@ def test_kentpark_forecast_selects_model_by_production_day(system, monkeypatch):
         return SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: payload)
 
     system.app.state.weather.http_get = get_weather
-    response = system.client.post('/forecasts', json={'site_id': 13, 'forecast_days': 2})
-    assert response.status_code == 201
-    result = response.json()
+    result = legacy_run(system, 13, 2)
     run_id = result['run']['id']
     rows = {row['forecast_time']: row for row in result['hourly']}
     base = calculate_production(600, 2.5, 9819.7, 7500, 3)[0]
-    assert rows['2026-10-31T09:00']['predicted_energy_kwh'] == pytest.approx(base)
-    assert rows['2026-11-01T09:00']['predicted_energy_kwh'] == pytest.approx(base * 0.425)
+    assert rows['2026-10-31T08:00']['predicted_energy_kwh'] == pytest.approx(base)
+    assert rows['2026-11-01T08:00']['predicted_energy_kwh'] == pytest.approx(base * 0.425)
     assert system.client.post('/actuals/import', json={'rows': [{
-        'site_id': 13, 'production_time': '2026-11-01T09:00',
+        'site_id': 13, 'production_time': '2026-11-01T08:00',
         'actual_energy_kwh': base * 0.425,
     }]}).status_code == 200
     preview = system.client.get(f'/forecasts/{run_id}/kentpark-candidate').json()
     saved = {row['forecast_time']: row for row in preview['hourly']}
-    assert saved['2026-11-01T00:00']['selected_model'] == kentpark_candidate.OCTOBER_MODEL
-    assert saved['2026-11-01T09:00']['selected_model'] == kentpark_candidate.SHORT_DAY_MODEL
-    assert saved['2026-11-01T09:00']['selected_success_percent'] == pytest.approx(100)
+    assert saved['2026-10-31T23:00']['selected_model'] == kentpark_candidate.OCTOBER_MODEL
+    assert saved['2026-11-01T08:00']['selected_model'] == kentpark_candidate.SHORT_DAY_MODEL
+    assert saved['2026-11-01T08:00']['selected_success_percent'] == pytest.approx(100)
     assert all(row['selected_energy_kwh'] == rows[time]['predicted_energy_kwh'] for time, row in saved.items())
     assert [row['selected_model'] for row in preview['daily']] == [
         kentpark_candidate.OCTOBER_MODEL, kentpark_candidate.SHORT_DAY_MODEL,

@@ -3,7 +3,8 @@ from datetime import timedelta
 from .solar import interval_solar_context, low_irradiance_sunset_factor, solar_noon_on_date
 
 
-GENERAL_MODEL_VERSION = 'v1.2-hourly-conditions'
+PREVIOUS_GENERAL_MODEL_VERSION = 'v1.2-hourly-conditions'
+GENERAL_MODEL_VERSION = 'v2.0-hourly-start'
 HOUR = timedelta(hours=1)
 
 

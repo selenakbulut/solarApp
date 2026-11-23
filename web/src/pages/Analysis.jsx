@@ -130,7 +130,7 @@ function ComparisonContent({ site, onNavigate }) {
             { key: 'predicted_energy_kwh', label: 'Tahmin', color: 'var(--color-accent)' },
             { key: 'actual_energy_kwh', label: 'Gerçekleşen', color: 'var(--color-energy)' },
           ]} />
-          <p className="muted">Saat etiketleri aralık bitişidir: 15:00, 14:00-15:00 üretimini gösterir. Saatler santralin yerel saatidir.</p>
+          <p className="muted">Saat etiketleri aralık başlangıcıdır. 12:00, 12:00–13:00 üretimini gösterir. Saatler santralin yerel saatidir.</p>
         </Panel>
         <Panel title={mode === 'hourly' ? 'Saatlik karşılaştırma' : 'Günlük karşılaştırma'} action={<Button onClick={() => downloadCsv(rows, `comparison_${selectedRun.id}_${mode}.csv`)}><Download size={16} />CSV indir</Button>}>
           {mode === 'daily' && <Notice>Günlük toplamlar yalnız eşleşen saatlerden hesaplanır. 24 saat içermeyen üretim günleri “Kısmi gün” olarak işaretlenir.</Notice>}
@@ -147,8 +147,8 @@ function ComparisonContent({ site, onNavigate }) {
         <Panel title="Hatanın ayrıntıları" description="Gün içindeki dağılımı, hava koşullarını ve karşılaştırma kapsamını inceleyin.">
           <details className="details">
             <summary>Günün saatine göre hata</summary>
-            <p className="muted">Saatler santralin yerel saatinde aralık bitişini gösterir.</p>
-            <DataTable rows={result.hour_of_day} columns={[{ key: 'hour', label: 'Saat bitişi', render: value => `${String(value).padStart(2, '0')}:00` }, ...diagnosticColumns]} pageSize={8} caption="Günün saatine göre hata metrikleri" />
+            <p className="muted">Saatler santralin yerel saatinde aralık başlangıcını gösterir.</p>
+            <DataTable rows={result.hour_of_day} columns={[{ key: 'hour', label: 'Saat başlangıcı', render: value => `${String(value).padStart(2, '0')}:00` }, ...diagnosticColumns]} pageSize={8} caption="Günün saatine göre hata metrikleri" />
           </details>
           <details className="details">
             <summary>Hava koşuluna göre hata</summary>
@@ -249,7 +249,7 @@ function ScenariosContent({ site, onNavigate }) {
             { key: 'first_energy_kwh', label: `Birinci tahmin #${first.id}`, color: 'var(--color-accent)' },
             { key: 'second_energy_kwh', label: `İkinci tahmin #${second.id}`, color: 'var(--color-energy)' },
           ]} />
-          <p className="muted">Saatler santralin yerel saatinde aralık bitişini gösterir. Hava girdileri ve kayıp katsayıları da üretim farkını etkileyebilir.</p>
+          <p className="muted">Saatler santralin yerel saatinde aralık başlangıcını gösterir. Hava girdileri ve kayıp katsayıları da üretim farkını etkileyebilir.</p>
         </Panel>
         <Panel title="Saatlik senaryo farkı" action={<Button onClick={() => downloadCsv(rows, `scenarios_${first.id}_${second.id}.csv`)}><Download size={16} />CSV indir</Button>}>
           <DataTable key={`${first.id}-${second.id}`} rows={rows} columns={['forecast_time', 'first_energy_kwh', 'second_energy_kwh', 'difference_kwh']} caption="Ortak saatlerde senaryo karşılaştırması" />

@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from ..model import calculate_production
 from ..repositories.sites import LOSS_COLUMNS
 from .comparison import production_day
-from .production_adjustments import GENERAL_MODEL_VERSION
+from .production_adjustments import GENERAL_MODEL_VERSION, PREVIOUS_GENERAL_MODEL_VERSION
 from .solar import interval_solar_context, solar_noon_on_date, sunset_on_date
 
 
@@ -224,7 +224,7 @@ def candidate_preview(forecast, meter_rows):
 
     actuals = {row['production_time']: row['actual_energy_kwh'] for row in meter_rows}
     version = run['model_version']
-    if version == GENERAL_MODEL_VERSION:
+    if version in (GENERAL_MODEL_VERSION, PREVIOUS_GENERAL_MODEL_VERSION):
         return summarize_preview([{
             'forecast_time': hour['forecast_time'],
             'predicted_energy_kwh': hour['predicted_energy_kwh'],

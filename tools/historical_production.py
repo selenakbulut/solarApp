@@ -25,7 +25,7 @@ def run(db_path, start_day, end_day, hourly=False):
     expected_hours = []
     t = start
     while t < end + timedelta(days=1):
-        expected_hours.append(t.strftime("%Y-%m-%dT%H:%M"))
+        expected_hours.append((t + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M"))
         t += timedelta(hours=1)
 
     db_path = Path(db_path).resolve()
@@ -97,9 +97,10 @@ def run(db_path, start_day, end_day, hourly=False):
                     panel_age_years=float(age),
                     **losses,
                 )
+                start_label = (datetime.fromisoformat(hour) - timedelta(hours=1)).isoformat(timespec='minutes')
                 if hourly:
-                    print(f"   {hour} | Enerji {energy:.2f} kWh | Kirpma {clipping:.2f} kWh")
-                day = daily[hour[:10]]
+                    print(f"   {start_label} | Enerji {energy:.2f} kWh | Kirpma {clipping:.2f} kWh")
+                day = daily[start_label[:10]]
                 day["energy"] += energy
                 day["clipping"] += clipping
                 day["peak"] = max(day["peak"], energy)

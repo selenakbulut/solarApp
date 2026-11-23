@@ -45,7 +45,9 @@ Vite, `/api` isteklerini FastAPI’ye yönlendirir. Uygulamayı durdurmak için 
 3. Gerçek üretim verisini CSV veya Excel olarak yükle. Dosyanın enerji birimini ve saat etiketinin aralık başlangıcı mı, bitişi mi olduğunu seç.
 4. Karşılaştırma ekranında kayıtlı tahmin ile gerçek üretimi incele. Saatlik ve günlük sonuçları, MAE, RMSE ve bias değerlerini görüntüle.
 
-Tahmin saatleri **aralık bitişini** gösterir. Örneğin `15:00`, `14:00–15:00` aralığıdır. Gerçek üretim dosyan aralık başlangıcını gösteriyorsa yükleme sırasında bu seçeneği işaretle. Uygulama etiketi bir saat ileri alarak eşleştirir. Enerji `kWh`, ortalama güç `kW` olarak gösterilir.
+Tahmin ve gerçek üretim saatleri **aralık başlangıcını** gösterir. Örneğin `12:00`, yerel saatte 12:00 dahil, 13:00 hariç üretimdir. Normal sayaç dosyaları için “Saat başlangıcı”, önceden bir saat ileri kaydırılmış dosyalar için “Saat bitişi” seçilir. Daha önce doğru seçenekle yüklenen üretimi yeniden yüklemek gerekmez.
+
+Yeni tahminler `v2.0-hourly-start` olarak kaydedilir. SQLite üretim eşleştirme anahtarları ve Open-Meteo ışınım saatleri aralık bitişinde tutulur. API, ekran ve yeni dışa aktarımlar aynı aralığın başlangıcını verir. Eski sürümler kendi model kimliklerini korur. Çekim zamanları ve kWh değerleri bu dönüşümden etkilenmez.
 
 ## Üretim modeli ve hava verisi
 

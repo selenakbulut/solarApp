@@ -120,7 +120,7 @@ async function test(name, fn, { requiresSite = true, requiresForecast = false, r
 
 try {
   await test('Actual CSV: MWh, start labels, confirmation, safe sort/pagination, single submit', async ({ page, writes, intercept, evidence }) => {
-    intercept('POST', '/actuals/import', body => ({ body: { saved_rows: body.rows.length, timestamp_semantics: 'interval_end' } }));
+    intercept('POST', '/actuals/import', body => ({ body: { saved_rows: body.rows.length, timestamp_semantics: 'interval_start' } }));
     await navigate(page, 'actuals');
     const data = 'time;energy\n' + Array.from({ length: 12 }, (_, hour) => `2026-10-20T${String(hour).padStart(2, '0')}:00;1.5`).join('\n');
     await upload(page, 'workflow-mwh-start.csv', data);
@@ -128,13 +128,13 @@ try {
     await page.getByLabel(/^Dosyadaki saat etiketi/).selectOption('start');
     const preview = panel(page, 'Kaydedilecek üretim');
     await preview.getByRole('cell', { name: '1.500', exact: true }).first().waitFor();
-    assert.match(await preview.getByRole('row').nth(1).innerText(), /01:00/);
+    assert.match(await preview.getByRole('row').nth(1).innerText(), /00:00/);
     const submit = preview.getByRole('button', { name: 'Gerçek üretimi kaydet', exact: true });
     assert.equal(await submit.isDisabled(), true, 'Save requires explicit confirmation');
     await page.getByLabel('Saha eşleştirmelerini, enerji birimini ve saat anlamını kontrol ettim.', { exact: true }).check();
     assert.equal(await submit.isEnabled(), true);
-    await preview.getByRole('button', { name: 'Saat bitişi', exact: true }).click();
-    await preview.getByRole('button', { name: 'Saat bitişi', exact: true }).click();
+    await preview.getByRole('button', { name: 'Saat başlangıcı', exact: true }).click();
+    await preview.getByRole('button', { name: 'Saat başlangıcı', exact: true }).click();
     await preview.getByRole('button', { name: 'Sonraki sayfa', exact: true }).click();
     await settle(page);
     assert.equal(writes.length, 0, 'Sorting and pagination must never submit the import form');
@@ -150,7 +150,7 @@ try {
     assert.equal(payload.rows[0].site_id, selectedSite.id);
     assert.equal(await submit.isDisabled(), true, 'Confirmation resets after success');
     evidence.payload = payload;
-    evidence.previewHour = '01:00';
+    evidence.previewHour = '00:00';
     evidence.accidentalWritesAfterTableControls = 0;
   });
 

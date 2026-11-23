@@ -93,5 +93,5 @@ class ActualRow(InputModel):
 
 
 class ActualImport(InputModel):
-    timestamp_label: Literal["end", "start"] = "end"
+    timestamp_label: Literal["end", "start"] = "start"
     rows: list[ActualRow] = Field(min_length=1, max_length=50000)

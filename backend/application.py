@@ -25,8 +25,8 @@ def create_app(settings=None, *, http_get=None, clock=None):
         initialize_database(settings.db_path)
         yield
 
-    app = FastAPI(title='GES Üretim Tahmin API', version='2.0.0', lifespan=lifespan,
-                  description='Saatlik tahmin, önbellek, gerçek üretim ve sürümlü sonuç aktarımı.')
+    app = FastAPI(title='GES Üretim Tahmin API', version='3.0.0', lifespan=lifespan,
+                  description='Üretim etiketleri santralin yerel saatinde aralık başlangıcıdır. 12:00, 12:00–13:00 üretimini gösterir.')
     app.state.settings = settings
     app.state.sites = SiteRepository(settings.db_path)
     app.state.runs = ForecastRepository(settings.db_path)

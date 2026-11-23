@@ -44,8 +44,8 @@ function normalizeTimestamp(value, timezone, label, date1904 = false) {
     localParts = Object.fromEntries(formatted.filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)]));
   }
   if (localParts.minute !== 0 || localParts.second !== 0) throw new Error('Saat etiketi santral saatinde tam saate hizalanmalı; örneğin 15:00.');
-  const end = new Date(Date.UTC(localParts.year, localParts.month - 1, localParts.day, localParts.hour + (label === 'start' ? 1 : 0)));
-  return { payload, canonical: end.toISOString().slice(0, 16) };
+  const start = new Date(Date.UTC(localParts.year, localParts.month - 1, localParts.day, localParts.hour - (label === 'end' ? 1 : 0)));
+  return { payload, canonical: start.toISOString().slice(0, 16) };
 }
 
 function energyValue(value) {
@@ -95,7 +95,7 @@ export function ActualsPage({ sites = [], site }) {
   const [siteColumn, setSiteColumn] = useState('');
   const [mapping, setMapping] = useState({});
   const [unit, setUnit] = useState('kWh');
-  const [label, setLabel] = useState('end');
+  const [label, setLabel] = useState('start');
   const [confirmed, setConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -117,7 +117,7 @@ export function ActualsPage({ sites = [], site }) {
       if (generation !== readGeneration.current) return;
       const time = parsed.columns.find(column => /tarih|time|date|saat/i.test(column)) || parsed.columns[0];
       const energy = parsed.columns.find(column => column !== time && /üretim|uretim|energy|enerji|kwh|mwh/i.test(column)) || parsed.columns.find(column => column !== time);
-      setTimeColumn(time); setEnergyColumn(energy); setSiteColumn(''); setMapping({}); setUnit('kWh'); setLabel('end');
+      setTimeColumn(time); setEnergyColumn(energy); setSiteColumn(''); setMapping({}); setUnit('kWh'); setLabel('start');
       setFile({ ...parsed, name: selected.name });
     } catch (err) { if (generation === readGeneration.current) setFileError(err.message || 'Dosya okunamadı. Biçimini kontrol edip tekrar seçin.'); }
     finally { if (generation === readGeneration.current) setReading(false); }
@@ -204,7 +204,7 @@ export function ActualsPage({ sites = [], site }) {
           <Field label="Üretim sütunu"><select value={energyColumn} onChange={event => changeEnergy(event.target.value)} disabled={saving}>{file.columns.filter(column => column !== timeColumn).map(column => <option key={column}>{column}</option>)}</select></Field>
           <Field label="Saha sütunu"><select value={siteColumn} onChange={event => { setSiteColumn(event.target.value); setMapping({}); }} disabled={saving}><option value="">Tek santral: {site?.name || 'Santral seçin'}</option>{file.columns.filter(column => column !== timeColumn && column !== energyColumn).map(column => <option key={column}>{column}</option>)}</select></Field>
           <Field label="Dosyadaki enerji birimi"><select value={unit} onChange={event => setUnit(event.target.value)} disabled={saving}><option>kWh</option><option>MWh</option></select></Field>
-          <Field label="Dosyadaki saat etiketi" hint={label === 'start' ? '14:00 etiketi 14:00–15:00 aralığıdır. Kayıtta 15:00 olur.' : '15:00 etiketi 14:00–15:00 aralığıdır.'}><select value={label} onChange={event => setLabel(event.target.value)} disabled={saving}><option value="end">Saat bitişi</option><option value="start">Saat başlangıcı</option></select></Field>
+          <Field label="Dosyadaki saat etiketi" hint={label === 'start' ? '12:00 satırı 12:00–13:00 üretimi olarak görünür.' : 'Eski bitiş etiketli dosyada 13:00 satırı ekranda 12:00 olarak görünür.'}><select value={label} onChange={event => setLabel(event.target.value)} disabled={saving}><option value="end">Saat bitişi</option><option value="start">Saat başlangıcı</option></select></Field>
           <Field label="Kayıt birimi" hint={unit === 'MWh' ? 'Dosyadaki değerler 1.000 ile çarpılarak kWh’a çevrilir.' : 'Enerji değerleri kWh olarak kaydedilir.'}><input value="kWh" readOnly /></Field>
         </div>
         {siteColumn && sourceNames.length > 0 && sourceNames.length <= sites.length && <><h3>Saha eşleştirmeleri</h3><div className="form-grid-3">{sourceNames.filter(Boolean).map(name => <Field key={name} label={name}><select value={resolvedMapping[name]} onChange={event => setMapping(current => ({ ...current, [name]: event.target.value }))} disabled={saving}><option value="">Santral seçin</option>{sites.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>)}</div></>}
@@ -212,7 +212,7 @@ export function ActualsPage({ sites = [], site }) {
         {(siteColumn ? Object.values(resolvedMapping).some(id => sites.find(item => item.id === Number(id))?.timezone == null) : site?.timezone == null) && <Notice>Saat dilimi eksik eski santral kayıtlarının önizlemesinde Europe/Istanbul varsayılır. Saat dilimi içermeyen tarihler doğrudan santralin yerel saati olarak yorumlanır.</Notice>}
         <p className="muted">Saat dilimi içeren tarihler santralin saatine çevrilir. Aynı saha ve saat dosyada yalnız bir kez bulunabilir.</p>
       </div></Panel>}
-      {file && prepared.rows.length > 0 && <Panel title="Kaydedilecek üretim" description="Bu önizleme, dönüşümlerden sonraki kWh değerlerini ve santral saatindeki saat bitişini gösterir.">
+      {file && prepared.rows.length > 0 && <Panel title="Kaydedilecek üretim" description="Bu önizleme, dönüşümlerden sonraki kWh değerlerini ve santral saatindeki aralık başlangıcını gösterir.">
         <form onSubmit={save} className="stack">
           <div className="inline"><span className="badge badge-green">{number(prepared.rows.length, 0)} kayıt hazır</span><span className="muted">Toplam {number(prepared.total, 2)} kWh</span></div>
           <DataTable rows={prepared.preview} columns={['name', 'production_time', 'actual_energy_kwh']} pageSize={10} caption="Doğrulanmış ve kaydedilmeye hazır üretim verileri" />
@@ -225,7 +225,7 @@ export function ActualsPage({ sites = [], site }) {
         </form>
       </Panel>}
     </>}
-    {site && <Panel title={`${site.name} kayıtlı üretimi`} description="Gerçekleşen üretim değerleri kWh, zaman etiketleri saat bitişidir." action={<Button variant="ghost" onClick={actuals.reload} disabled={actuals.loading}><RefreshCw size={15} />Yenile</Button>}>
+    {site && <Panel title={`${site.name} kayıtlı üretimi`} description="Gerçekleşen üretim değerleri kWh, saat etiketi aralık başlangıcıdır." action={<Button variant="ghost" onClick={actuals.reload} disabled={actuals.loading}><RefreshCw size={15} />Yenile</Button>}>
       {actuals.loading ? <Loading /> : actuals.error ? <ErrorState error={actuals.error} onRetry={actuals.reload} /> : actuals.data?.length ? <DataTable rows={actuals.data} columns={['production_time', 'actual_energy_kwh']} pageSize={10} caption={`${site.name} kayıtlı saatlik gerçek üretim`} /> : <Empty title="Henüz üretim verisi yok" icon={FileSpreadsheet}>Bir CSV veya Excel dosyası yükleyerek bu santralin gerçekleşen üretimini ekleyin.</Empty>}
     </Panel>}
   </div>;
