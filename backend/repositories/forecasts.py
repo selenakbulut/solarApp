@@ -64,7 +64,7 @@ class ForecastRepository:
                 WHERE r.site_id=? GROUP BY r.id ORDER BY r.id DESC
             """, (site_id,))]
 
-    def get(self, run_id):
+    def get(self, run_id, *, snapshot_only=False):
         with transaction(self.db_path) as connection:
             run = connection.execute("SELECT * FROM forecast_runs WHERE id=?", (run_id,)).fetchone()
             if run is None:
@@ -83,10 +83,10 @@ class ForecastRepository:
                        i.precipitation_mm
                 FROM forecast_results f JOIN forecast_runs r ON r.id=f.run_id
                 LEFT JOIN forecast_hour_inputs i ON i.run_id=f.run_id AND i.forecast_time=f.forecast_time
-                LEFT JOIN weather_data w ON w.site_id=r.site_id AND w.forecast_time=f.forecast_time
+                LEFT JOIN weather_data w ON NOT ? AND w.site_id=r.site_id AND w.forecast_time=f.forecast_time
                                         AND w.tilt=r.tilt AND w.azimuth=r.azimuth
                 WHERE f.run_id=? ORDER BY f.forecast_time
-            """, (run_id,)).fetchall()
+            """, (snapshot_only, run_id)).fetchall()
         if not rows:
             raise NotFoundError("Bu tahminin saatlik sonucu bulunmuyor.")
         hourly = [dict(row, average_power_kw=row['predicted_energy_kwh'] / 1.0) for row in rows]

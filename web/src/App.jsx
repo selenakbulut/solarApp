@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { Sun, ChartNoAxesCombined, Building2, Upload, GitCompareArrows, SlidersHorizontal, ChevronRight, Menu, X, CheckCircle2, RefreshCw, HelpCircle, CalendarDays, ExternalLink, Leaf, Pause, Play } from 'lucide-react';
+import { FlaskConical, Sun, ChartNoAxesCombined, Building2, Upload, GitCompareArrows, SlidersHorizontal, ChevronRight, Menu, X, CheckCircle2, RefreshCw, HelpCircle, CalendarDays, ExternalLink, Leaf, Pause, Play } from 'lucide-react';
 import { useApi, number } from './api';
 import { Button, Notice, Loading, ErrorState } from './components/ui';
 import { SolarBackdrop } from './components/SolarBackdrop';
@@ -10,10 +10,13 @@ const ActualsPage = lazy(() => import('./pages/Actuals').then(module => ({ defau
 const ComparisonPage = lazy(() => import('./pages/Analysis').then(module => ({ default: module.ComparisonPage })));
 const ScenariosPage = lazy(() => import('./pages/Analysis').then(module => ({ default: module.ScenariosPage })));
 
+const ModelTestPage = lazy(() => import('./pages/ModelTest'));
+
 const pages = [
   { id: 'forecasts', label: 'Üretim tahmini', icon: ChartNoAxesCombined },
   { id: 'sites', label: 'Santraller ve kayıplar', icon: Building2 },
   { id: 'actuals', label: 'Gerçek üretim', icon: Upload },
+  { id: 'model-test', label: 'Model testi', icon: FlaskConical },
   { id: 'comparison', label: 'Karşılaştırma', icon: GitCompareArrows },
   { id: 'scenarios', label: 'Senaryolar', icon: SlidersHorizontal },
 ];
@@ -102,6 +105,7 @@ export function App() {
           {route.page === 'forecasts' && <ForecastsPage site={selected} onNavigate={navigate} revision={revision} onForecastCreated={usage.reload} />}
           {route.page === 'sites' && <SitesPage sites={sites.data || []} site={selected} onSitesChanged={created => { if (created) { setFlash(`${created.name} santrali eklendi.`); navigate('sites', created.id); } setRevision(v => v + 1); }} />}
           {route.page === 'actuals' && <ActualsPage sites={sites.data || []} site={selected} />}
+          {route.page === 'model-test' && <ModelTestPage site={selected} revision={revision} />}
           {route.page === 'comparison' && <ComparisonPage site={selected} onNavigate={navigate} />}
           {route.page === 'scenarios' && <ScenariosPage site={selected} onNavigate={navigate} />}
         </React.Fragment>}</Suspense>

@@ -7,6 +7,7 @@ from ..schemas import ForecastCreate
 from ..services.hour_labels import forecast_response, interval_start, start_rows
 from ..services.exports import forecast_export
 from ..services.kentpark_candidate import candidate_preview
+from ..services.model_test import preview_model
 
 router = APIRouter(tags=['Tahminler'])
 PositiveId = Annotated[int, Path(gt=0)]
@@ -57,6 +58,14 @@ def preview_kentpark_candidate(run_id: PositiveId, request: Request):
     meter_rows = request.app.state.actuals.list(forecast['run']['site_id'])
     result = candidate_preview(forecast, meter_rows)
     return {**result, 'hourly': start_rows(result['hourly'])}
+
+
+@router.get('/forecasts/{run_id}/model-test')
+def test_saved_model(run_id: PositiveId, request: Request, noon_trial: bool = False):
+    state = request.app.state
+    forecast = state.runs.get(run_id, snapshot_only=True)
+    actuals = state.actuals.list(forecast['run']['site_id'])
+    return preview_model(forecast, actuals, noon_trial=noon_trial)
 
 
 @router.get('/scenarios/compare')

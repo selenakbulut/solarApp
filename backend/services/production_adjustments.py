@@ -8,7 +8,7 @@ GENERAL_MODEL_VERSION = 'v2.0-hourly-start'
 HOUR = timedelta(hours=1)
 
 
-def hourly_energy_factor(site, end, weather_by_end):
+def hourly_energy_factor(site, end, weather_by_end, *, use_air_temperature=True):
     """Select one energy correction using the site's solar position and weather."""
     row = weather_by_end[end]
     radiation = row['tilted_radiation']
@@ -21,8 +21,8 @@ def hourly_energy_factor(site, end, weather_by_end):
     cloud, temperature = row['cloud_cover'], row['temperature']
     if cloud is None:
         return 1.0
-    cold_morning = temperature <= 2.5 and cloud > 0 and radiation >= 100
-    cloudy_midday = temperature > 2.5 and cloud >= 30 and radiation >= 300
+    cold_morning = use_air_temperature and temperature <= 2.5 and cloud > 0 and radiation >= 100
+    cloudy_midday = (not use_air_temperature or temperature > 2.5) and cloud >= 30 and radiation >= 300
     if not (cold_morning or cloudy_midday):
         return 1.0
 
