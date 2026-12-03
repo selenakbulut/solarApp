@@ -12,11 +12,13 @@ function localDate(offset, timezone) {
 
 function ForecastForm({ site, onClose, onCreated }) {
   const [source, setSource] = useState('forecast');
+  const [compareProviders, setCompareProviders] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const historical = source === 'historical';
-  const earliestDate = historical ? undefined : localDate(0, site.timezone);
-  const latestDate = localDate(historical ? -2 : 7, site.timezone);
+  const past = source !== 'forecast';
+  const earliestDate = past ? undefined : localDate(0, site.timezone);
+  const latestDate = localDate(past ? -2 : 7, site.timezone);
   async function submit(event) {
     event.preventDefault(); setError(null);
     const form = new FormData(event.currentTarget);
@@ -25,7 +27,8 @@ function ForecastForm({ site, onClose, onCreated }) {
       start_date: form.get('start_date'),
       end_date: form.get('end_date'),
     };
-    if (!historical && form.has('refresh_weather')) body.refresh_weather = true;
+    if (!past && form.has('refresh_weather')) body.refresh_weather = true;
+    if (source !== 'previous_day1' && compareProviders) body.compare_weather_providers = true;
 
     for (const key of ['panel_count', 'panel_power_wp', 'ac_power_kw', 'tilt', 'azimuth', 'site_age_years']) body[key] = Number(form.get(key));
     body.temperature_coefficient = Number(form.get('coefficient')) / 100;
@@ -42,20 +45,31 @@ function ForecastForm({ site, onClose, onCreated }) {
   return <Panel title="Yeni üretim tahmini" description="Bu ayarlar yalnızca yeni tahmin sürümüne uygulanır. Santral kaydı değişmez." action={<Button variant="ghost" aria-label="Tahmin formunu kapat" onClick={onClose} disabled={busy}><X size={18} /></Button>} className="forecast-form-panel">
     <form onSubmit={submit} className="stack">
       <fieldset disabled={busy} className="form-fieldset stack">
-        <Tabs value={source} onChange={setSource} options={[{ value: 'forecast', label: 'İleri tahmin' }, { value: 'historical', label: 'Geçmiş hava ile hesaplama' }]} label="Hesaplama türü" />
+        <Tabs value={source} onChange={setSource} options={[
+          { value: 'forecast', label: 'İleri tahmin' },
+          { value: 'historical', label: 'Geçmiş hava ile hesaplama' },
+          { value: 'previous_day1', label: '24 saat öncesi model tahmini' },
+        ]} label="Hesaplama türü" />
         <div className="form-grid" key={source}>
-          <Field label="Başlangıç tarihi"><input type="date" name="start_date" defaultValue={localDate(historical ? -10 : 1, site.timezone)} min={earliestDate} max={latestDate} required /></Field>
-          <Field label="Bitiş tarihi"><input type="date" name="end_date" defaultValue={localDate(historical ? -8 : 3, site.timezone)} min={earliestDate} max={latestDate} required /></Field>
+          <Field label="Başlangıç tarihi"><input type="date" name="start_date" defaultValue={localDate(past ? -10 : 1, site.timezone)} min={earliestDate} max={latestDate} required /></Field>
+          <Field label="Bitiş tarihi"><input type="date" name="end_date" defaultValue={localDate(past ? -8 : 3, site.timezone)} min={earliestDate} max={latestDate} required /></Field>
         </div>
         {historical
           ? <Notice>Geçmiş hava koşullarından hesaplanır. Son tamamlanmış günler arşivde henüz bulunmayabilir.</Notice>
-          : <p className="muted">Başlangıç bugünse tahmin, henüz başlamamış ilk saatlik aralıktan itibaren oluşturulur.</p>}
-        {!historical && (
+          : past
+            ? <Notice>Open‑Meteo Previous Runs üzerinden, her hedef saatin 24 saat öncesine ait hava tahmini kullanılır.</Notice>
+            : <p className="muted">Başlangıç bugünse tahmin, henüz başlamamış ilk saatlik aralıktan itibaren oluşturulur.</p>}
+        {!past && (
             <label className="checkbox-row">
-              <input type="checkbox" name="refresh_weather" />
+              <input type="checkbox" name="refresh_weather" disabled={compareProviders} />
               <span>Open-Meteo’dan güncel hava verisi çek</span>
             </label>
         )}
+        {source !== 'previous_day1' && <label className="checkbox-row">
+          <input type="checkbox" checked={compareProviders} onChange={event => setCompareProviders(event.target.checked)} />
+          <span>Open‑Meteo ve Visual Crossing ile ayrı {historical ? 'arşiv hesabı' : 'tahmin'} oluştur</span>
+        </label>}
+        {historical && compareProviders && <p className="muted">Visual Crossing saatlik arşiv kayıtlarını kotadan düşer. Kota yetmezse Open‑Meteo hesabı kaydedilir.</p>}
         <details className="details" open><summary><SlidersHorizontal size={16} />Teknik parametreler<span>Santral değerleriyle dolduruldu</span></summary><div className="form-grid form-grid-3 details-content">
           <Field label="Panel sayısı"><input name="panel_count" type="number" min="1" step="1" defaultValue={site.panel_count || 20} required /></Field>
           <Field label="Panel gücü (Wp)"><input name="panel_power_wp" type="number" min="0.01" step="any" defaultValue={site.panel_power_wp || 500} required /></Field>
@@ -70,50 +84,6 @@ function ForecastForm({ site, onClose, onCreated }) {
       <div className="form-actions"><p className="muted">Her başarılı hesaplama yeni bir sürüm olarak saklanır.</p><Button variant="primary" loading={busy} type="submit"><Zap size={16} />{busy ? 'Tahmin hesaplanıyor…' : 'Tahmin oluştur'}</Button></div>
     </form>
   </Panel>;
-}
-
-function KentparkForecastAccuracy({ runId }) {
-  const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState('hourly');
-  const preview = useApi(open ? `/forecasts/${runId}/kentpark-candidate` : null);
-  const data = preview.data;
-  const daily = mode === 'daily';
-  const matched = data?.hourly.filter(row => row.actual_energy_kwh != null) ?? [];
-  const mae = matched.length
-    ? matched.reduce((total, row) => total + Math.abs(row.selected_energy_kwh - row.actual_energy_kwh), 0) / matched.length
-    : null;
-  return <details className="details" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><SlidersHorizontal size={16} />Kentpark tahmin başarısı</summary>
-    <div className="details-content stack">
-      {preview.loading && <Loading />}
-      {preview.error && <ErrorState error={preview.error} onRetry={preview.reload} />}
-      {data && <>
-        {!data.saved_monthly && data.hourly.some(row => row.monthly_candidate_energy_kwh != null) &&
-          <p className="muted">Bu kaydın hava verileriyle hesaplanan eski Kentpark deneyinin sonucu gösteriliyor.</p>}
-        <p className="muted">{mae == null
-          ? 'Bu saatler için sayaç verisi bekleniyor.'
-          : `${matched.length} eşleşen saatte ortalama mutlak hata (MAE) ${number(mae, 2)} kWh.`}</p>
-        <EnergyChart data={data.hourly} height={240} series={[
-          { key: 'selected_energy_kwh', label: 'Üretim tahmini', color: 'var(--color-energy)' },
-          ...(matched.length ? [{ key: 'actual_energy_kwh', label: 'Gerçek üretim', color: 'var(--color-accent)' }] : []),
-        ]} />
-        <div className="panel-heading">
-          <h2>Tahmin başarı oranı</h2>
-          <Tabs value={mode} onChange={setMode} label="Başarı oranı görünümü" options={[{ value: 'hourly', label: 'Saatlik' }, { value: 'daily', label: 'Günlük' }]} />
-        </div>
-        {daily && <p className="muted">Günlük karşılaştırma eşleşen saatlerin toplamıyla yapılır. Eşleşme yoksa günün tahmin toplamı gösterilir. 00:00 yeni üretim gününün ilk saatidir.</p>}
-        <DataTable key={`${runId}-${mode}`} rows={daily ? data.daily : data.hourly} columns={[
-          daily ? 'date' : 'forecast_time',
-          { key: 'selected_energy_kwh', label: 'Tahmini üretim (kWh)' },
-          { key: 'actual_energy_kwh', label: 'Gerçek üretim (kWh)' },
-          { key: 'selected_success_percent', label: 'Başarı (%)', render: value => value == null
-            ? <span className="muted">Veri yok</span> : `%${number(value, 2)}` },
-          ...(daily ? [{ key: 'matched_hours', label: 'Eşleşen saat', render: (value, row) => `${value} / ${row.forecast_hours}` }] : []),
-        ]} caption={daily ? 'Günlük tahmin başarı oranı' : 'Saatlik tahmin başarı oranı'} />
-        <p className="muted">Başarı yüzdesi, tahmin ve gerçek üretimden küçük olanın büyük olana oranıdır. İki değer de sıfırsa %100, biri sıfırsa %0 gösterilir. Gerçek üretim kaydı eksikse yüzde hesaplanmaz.</p>
-      </>}
-    </div>
-  </details>;
 }
 
 function ForecastResult({ result, site, onNavigate }) {
@@ -131,6 +101,7 @@ function ForecastResult({ result, site, onNavigate }) {
   const weatherAge = fetched ? (Date.now() - new Date(/Z|[+-]\d\d:\d\d$/.test(fetched) ? fetched : `${fetched}Z`).getTime()) / 3600000 : null;
   return <>
     {metadata.source === 'historical' && <Notice>Geçmiş hava koşullarından hesaplanan üretim gösteriliyor. Bu kayıt ileri tahmin başarısını temsil etmez.</Notice>}
+    {metadata.source === 'previous_day1' && <Notice>Üretim, Open‑Meteo’nun 24 saat ufuklu geçmiş model tahminleriyle yeniden hesaplandı.</Notice>}
     <div className="metrics-row forecast-metrics">
       <Metric label="Toplam üretim tahmini" value={number(total / energyDivisor, 2)} unit={energyUnit} note={`${daily.length} üretim günü için toplam`} icon={Sun} />
       <Metric label="Tepe güç" value={number(peak / (peak >= 10000 ? 1000 : 1), 2)} unit={peak >= 10000 ? 'MW' : 'kW'} note="En yüksek saatlik ortalama" icon={Zap} />
@@ -157,8 +128,6 @@ function ForecastResult({ result, site, onNavigate }) {
       <div><span>Panel eğimi / azimut</span><strong>{number(run.tilt, 0)}° / {number(run.azimuth, 0)}°</strong></div>
       <button className="text-link" onClick={() => onNavigate('sites')}>Santral ayrıntıları<ArrowUpRight size={16} /></button>
     </div>
-    {run.site_id === 13 && metadata.source === 'forecast'
-      && <KentparkForecastAccuracy key={run.id} runId={run.id} />}
     <Panel title="Üretim verileri" description="Saatlik sonuçları ve günlük toplamları inceleyin." action={<Tabs value={view} onChange={setView} options={[{ value: 'hourly', label: 'Saatlik' }, { value: 'daily', label: 'Günlük' }]} />}>
       <DataTable key={view} rows={view === 'hourly' ? hourly : daily} columns={view === 'hourly' ? ['forecast_time', 'predicted_energy_kwh', 'average_power_kw', 'tilted_radiation', 'temperature', 'clipping_loss_kwh'] : ['date', 'predicted_energy_kwh', 'peak_power_kw', 'clipping_loss_kwh', 'hour_count', 'complete_day']} caption={view === 'hourly' ? 'Saatlik üretim sonuçları' : 'Günlük üretim özeti'} />
     </Panel>
@@ -185,7 +154,11 @@ export function ForecastsPage({ site, onNavigate, revision = 0, onForecastCreate
   function selectRun(id) { setActiveRun(id); const url = new URL(location.href); url.searchParams.set('run', id); history.replaceState({}, '', url); setMessage(null); }
   function created(data) {
     setVersion(v => v + 1); selectRun(data.run.id); setFormOpen(false);
-    setMessage({ tone: data.is_fallback ? 'warning' : 'success', text: data.is_fallback ? data.warning : `Tahmin #${data.run.id} oluşturuldu ve kaydedildi.` });
+    const saved = `Tahmin #${data.run.id} oluşturuldu ve kaydedildi.`;
+    setMessage({
+      tone: data.warning ? 'warning' : 'success',
+      text: data.is_fallback ? data.warning : [saved, data.warning].filter(Boolean).join(' '),
+    });
     onForecastCreated?.();
   }
   return <div className="stack page-content"><PageHeading title="Üretim tahmini" description="Üretimi öngörün. Her saati veriye dönüştürün." action={site && <Button variant="primary" onClick={() => setFormOpen(v => !v)} aria-expanded={formOpen}><Plus size={17} />Yeni tahmin</Button>} />
