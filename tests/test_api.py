@@ -243,7 +243,7 @@ def test_saved_end_hour_matches_new_start_import_and_export(system):
 
     forecast = create(system, site_id=13)
     run_id = forecast['run']['id']
-    assert forecast['run']['model_version'] == 'v2.0-hourly-start'
+    assert forecast['run']['model_version'] == 'v2.1-kentpark-auto'
     start, end = '2026-10-27T12:00', '2026-10-27T13:00'
     with transaction(system.settings.db_path) as db:
         # Simulate a pre-v2 run with a meter reading already stored by the old application.

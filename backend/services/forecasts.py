@@ -4,9 +4,15 @@ import math
 from zoneinfo import ZoneInfo
 
 from ..errors import QuotaError, WeatherError
-from ..model import calculate_production
+from ..model import calculate_cell_temperature, calculate_production
 from ..repositories.forecasts import ForecastRepository, PARAMETERS
 from ..repositories.sites import SiteRepository
+from .kentpark_candidate import is_kentpark
+from .model_test import (
+    KENTPARK_AUTOMATIC_MODEL_VERSION,
+    KENTPARK_AUTOMATIC_OPTIONS,
+    evaluate_kentpark_hour,
+)
 from .production_adjustments import GENERAL_MODEL_VERSION, hourly_energy_factor
 from .timezones import site_timezone
 
@@ -15,6 +21,28 @@ def interval_labels(start_date, end_date):
     start = datetime.combine(start_date, datetime.min.time())
     count = ((end_date - start_date).days + 1) * 24
     return [(start + timedelta(hours=i + 1)).strftime('%Y-%m-%dT%H:%M') for i in range(count)]
+
+
+def calculate_hourly_forecast(site, expected, weather, calculate_energy, kentpark_automatic):
+    hourly = []
+    weather_by_end = {datetime.fromisoformat(row['weather_time']): row for row in weather}
+    for stamp in expected:
+        hour_end = datetime.fromisoformat(stamp)
+        row = weather_by_end[hour_end]
+        energy, clipping = calculate_energy(row['tilted_radiation'], row['temperature'])
+        candidate = None
+        if kentpark_automatic:
+            candidate, _, _, _ = evaluate_kentpark_hour(
+                hour_end, weather_by_end, site, calculate_energy, **KENTPARK_AUTOMATIC_OPTIONS,
+            )
+        if candidate is not None:
+            energy = candidate
+        elif energy > 0:
+            energy *= hourly_energy_factor(site, hour_end, weather_by_end)
+        hourly.append({**row, 'forecast_time': row['weather_time'],
+                       'predicted_energy_kwh': energy, 'clipping_loss_kwh': clipping,
+                       'cell_temperature': calculate_cell_temperature(row['tilted_radiation'], row['temperature'])})
+    return hourly
 
 
 class ForecastService:
@@ -93,26 +121,17 @@ class ForecastService:
                 result['warning'] = f"{error} Yeni tahmin oluşturulmadı; uyumlu eski kayıt gösteriliyor."
                 return result
             raise
-        hourly = []
-        weather_by_end = {datetime.fromisoformat(row['weather_time']): row for row in weather}
         calculate_energy = partial(
             calculate_production,
             dc_power_kwp=dc_power, inverter_power_kw=site['ac_power_kw'],
             panel_age_years=site['site_age_years'],
             temperature_coefficient=request.temperature_coefficient, **(losses or {}),
         )
-        for stamp in expected:
-            hour_end = datetime.fromisoformat(stamp)
-            row = weather_by_end[hour_end]
-            energy, clipping = calculate_energy(row['tilted_radiation'], row['temperature'])
-            if energy > 0:
-                energy *= hourly_energy_factor(site, hour_end, weather_by_end)
-            hourly.append({**row, 'forecast_time': row['weather_time'],
-                           'predicted_energy_kwh': energy, 'clipping_loss_kwh': clipping,
-                           'cell_temperature': row['temperature'] + (45 - 20) / 800 * row['tilted_radiation']})
+        kentpark_automatic = is_kentpark(site)
+        hourly = calculate_hourly_forecast(site, expected, weather, calculate_energy, kentpark_automatic)
         run_id = self.runs.save(
             site, hourly, losses, request.temperature_coefficient, request.source,
-            model_version=GENERAL_MODEL_VERSION,
+            model_version=KENTPARK_AUTOMATIC_MODEL_VERSION if kentpark_automatic else GENERAL_MODEL_VERSION,
         )
         result = self.runs.get(run_id)
         result['weather_access'] = cache_source
