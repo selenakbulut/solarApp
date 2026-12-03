@@ -28,6 +28,11 @@ def calculate_inverter_efficiency(dc_power_kw, inverter_power_kw):
         return 0.97
 
 
+def calculate_cell_temperature(radiation, air_temp):
+    noct = 45
+    return air_temp + ((noct - 20) / 800) * radiation
+
+
 def calculate_production(
     radiation,
     air_temp,
@@ -61,7 +66,6 @@ def calculate_production(
 
         dc_loss = calculate_total_loss(individual_dc_losses)
 
-    noct = 45
     ac_loss = 0.02
 
     individual_ac_losses = [
@@ -82,7 +86,7 @@ def calculate_production(
 
     age_factor = (1 - annual_degradation) ** panel_age_years
 
-    cell_temp = air_temp + ((noct - 20) / 800) * radiation
+    cell_temp = calculate_cell_temperature(radiation, air_temp)
 
     temp_factor = 1 + temperature_coefficient * (cell_temp - 25)
 
