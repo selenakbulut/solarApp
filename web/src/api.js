@@ -63,7 +63,11 @@ export function createdLabel(value) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-export const sourceLabel = source => source === 'historical' ? 'Geçmiş hava hesabı' : source === 'legacy' ? 'Eski sürüm' : 'İleri tahmin';
+export const sourceLabel = source => ({
+  historical: 'Geçmiş hava hesabı',
+  previous_day1: '24 saat öncesi model tahmini',
+  legacy: 'Eski sürüm',
+}[source] || 'İleri tahmin');
 export const runLabel = run => `#${run.id} — ${createdLabel(run.created_at)} — ${sourceLabel(run.source)}`;
 
 export function downloadCsv(rows, filename) {

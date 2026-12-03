@@ -12,6 +12,7 @@ const ScenariosPage = lazy(() => import('./pages/Analysis').then(module => ({ de
 
 const ModelTestPage = lazy(() => import('./pages/ModelTest'));
 const ProviderComparisonPage = lazy(() => import('./pages/ProviderComparison'));
+const HistoricalComparisonPage = lazy(() => import('./pages/HistoricalComparison'));
 
 const pages = [
   { id: 'forecasts', label: 'Üretim tahmini', icon: ChartNoAxesCombined },
@@ -20,6 +21,7 @@ const pages = [
   { id: 'model-test', label: 'Model testi', icon: FlaskConical },
   { id: 'comparison', label: 'Karşılaştırma', icon: GitCompareArrows },
   { id: 'provider-comparison', label: 'Kaynak karşılaştırması', icon: GitCompareArrows },
+  { id: 'historical-comparison', label: 'Arşiv ve Tahmin', icon: CalendarDays },
   { id: 'scenarios', label: 'Senaryolar', icon: SlidersHorizontal },
 ];
 function readLocation() {
@@ -110,6 +112,7 @@ export function App() {
           {route.page === 'model-test' && <ModelTestPage site={selected} revision={revision} />}
           {route.page === 'comparison' && <ComparisonPage site={selected} onNavigate={navigate} />}
           {route.page === 'provider-comparison' && <ProviderComparisonPage site={selected} revision={revision} onNavigate={navigate} />}
+          {route.page === 'historical-comparison' && <HistoricalComparisonPage site={selected} revision={revision} onNavigate={navigate} />}
           {route.page === 'scenarios' && <ScenariosPage site={selected} onNavigate={navigate} />}
         </React.Fragment>}</Suspense>
       </main>
