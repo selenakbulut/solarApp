@@ -61,11 +61,14 @@ def preview_kentpark_candidate(run_id: PositiveId, request: Request):
 
 
 @router.get('/forecasts/{run_id}/model-test')
-def test_saved_model(run_id: PositiveId, request: Request, noon_trial: bool = False):
+def test_saved_model(run_id: PositiveId, request: Request, noon_trial: bool = False,
+                     afternoon_trial: Literal['off', 'fixed', 'blend'] = 'off',
+                     morning_ramp: bool = False, sunset_ramp: bool = False):
     state = request.app.state
     forecast = state.runs.get(run_id, snapshot_only=True)
     actuals = state.actuals.list(forecast['run']['site_id'])
-    return preview_model(forecast, actuals, noon_trial=noon_trial)
+    return preview_model(forecast, actuals, noon_trial=noon_trial, afternoon_trial=afternoon_trial,
+                         morning_ramp=morning_ramp, sunset_ramp=sunset_ramp)
 
 
 @router.get('/scenarios/compare')
