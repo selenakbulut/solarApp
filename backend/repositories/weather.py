@@ -5,36 +5,50 @@ from zoneinfo import ZoneInfo
 from ..database import transaction
 from ..errors import QuotaError
 
+VISUAL_CROSSING_RECORD_BUDGET = 1000
+
 
 class WeatherRepository:
     def __init__(self, db_path):
         self.db_path = db_path
 
-    def daily_usage(self, now, connection=None):
+    def daily_usage(self, now, connection=None, *, provider='open_meteo'):
         local = now.astimezone(ZoneInfo("Europe/Istanbul"))
         start = local.replace(hour=0, minute=0, second=0, microsecond=0)
         bounds = (start.astimezone(timezone.utc).isoformat(),
-                  (start + timedelta(days=1)).astimezone(timezone.utc).isoformat())
+                  (start + timedelta(days=1)).astimezone(timezone.utc).isoformat(), provider)
         sql = """SELECT COUNT(*) FROM api_requests
                  WHERE datetime(requested_at) >= datetime(?)
-                   AND datetime(requested_at) < datetime(?)"""
+                   AND datetime(requested_at) < datetime(?)
+                   AND provider=?"""
         if connection is not None:
             return connection.execute(sql, bounds).fetchone()[0]
         with transaction(self.db_path) as db:
             return db.execute(sql, bounds).fetchone()[0]
 
-    def reserve_request(self, endpoint, now, limit):
+    def reserve_request(self, endpoint, now, limit, *, provider='open_meteo', estimated_records=1):
         with transaction(self.db_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
-            used = self.daily_usage(now, connection)
+            used = self.daily_usage(now, connection, provider=provider)
             if used >= limit:
                 raise QuotaError(f"Günlük hava servisi sınırı dolu: {used}/{limit}.")
+            if provider == 'visual_crossing':
+                window_start = (now - timedelta(hours=24)).isoformat()
+                records = connection.execute("""
+                    SELECT COALESCE(SUM(record_count), 0) FROM api_requests
+                    WHERE provider=? AND datetime(requested_at) > datetime(?)
+                """, (provider, window_start)).fetchone()[0]
+                if records + estimated_records > VISUAL_CROSSING_RECORD_BUDGET:
+                    raise QuotaError(
+                        f"Visual Crossing kayıt bütçesi yetersiz. Son 24 saat: {records}/"
+                        f"{VISUAL_CROSSING_RECORD_BUDGET}, bu istek için tahmin: {estimated_records} kayıt."
+                    )
             return connection.execute("""
-                INSERT INTO api_requests(requested_at, endpoint, status_code, success)
-                VALUES (?, ?, NULL, 0)
-            """, (now.isoformat(), endpoint)).lastrowid
+                INSERT INTO api_requests(requested_at, endpoint, status_code, success, provider, record_count)
+                VALUES (?, ?, NULL, 0, ?, ?)
+            """, (now.isoformat(), endpoint, provider, estimated_records)).lastrowid
 
-    def finish_request(self, request_id, endpoint, params, payload, now, status, success):
+    def finish_request(self, request_id, endpoint, params, payload, now, status, success, *, record_count=None):
         with transaction(self.db_path) as connection:
             if payload is not None:
                 connection.execute("""
@@ -43,14 +57,17 @@ class WeatherRepository:
                     VALUES (?, ?, ?, ?, ?)
                 """, (request_id, endpoint, json.dumps(params, sort_keys=True),
                       json.dumps(payload, ensure_ascii=False), now.isoformat()))
-            connection.execute("UPDATE api_requests SET status_code=?, success=? WHERE id=?",
-                               (status, int(success), request_id))
+            connection.execute("""
+                UPDATE api_requests SET status_code=?, success=?, record_count=COALESCE(?, record_count)
+                WHERE id=?
+            """, (status, int(success), record_count, request_id))
 
     def read_hours(self, key, first, last):
         with transaction(self.db_path) as connection:
             return [dict(row) for row in connection.execute("""
                 SELECT weather_time, temperature, wind_speed, cloud_cover,
-                       shortwave_radiation, tilted_radiation, fetched_at, precipitation_mm, precipitation_requested
+                       shortwave_radiation, tilted_radiation, fetched_at, precipitation_mm, precipitation_requested,
+                       snowfall, snow_depth, rain, dew_point_2m, supplemental_requested
                 FROM weather_cache_hours
                 WHERE kind=? AND latitude=? AND longitude=? AND timezone=?
                   AND tilt=? AND azimuth=? AND weather_time>=? AND weather_time<=?
@@ -63,20 +80,24 @@ class WeatherRepository:
                 INSERT INTO weather_cache_hours
                 (kind, latitude, longitude, timezone, tilt, azimuth, weather_time,
                  temperature, wind_speed, cloud_cover, shortwave_radiation,
-                 tilted_radiation, fetched_at, precipitation_mm, precipitation_requested)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 tilted_radiation, fetched_at, precipitation_mm, precipitation_requested,
+                 snowfall, snow_depth, rain, dew_point_2m, supplemental_requested)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(kind, latitude, longitude, timezone, tilt, azimuth, weather_time)
                 DO UPDATE SET
                     temperature=excluded.temperature, wind_speed=excluded.wind_speed,
                     cloud_cover=excluded.cloud_cover, precipitation_mm=excluded.precipitation_mm,
                     precipitation_requested=excluded.precipitation_requested,
+                    snowfall=excluded.snowfall, snow_depth=excluded.snow_depth, rain=excluded.rain,
+                    dew_point_2m=excluded.dew_point_2m, supplemental_requested=excluded.supplemental_requested,
                     shortwave_radiation=excluded.shortwave_radiation,
                     tilted_radiation=excluded.tilted_radiation, fetched_at=excluded.fetched_at
                 WHERE julianday(excluded.fetched_at) >= julianday(weather_cache_hours.fetched_at)
                    OR julianday(weather_cache_hours.fetched_at) IS NULL
             """, [(*key, *(row[name] for name in (
                 'weather_time', 'temperature', 'wind_speed', 'cloud_cover',
-                'shortwave_radiation', 'tilted_radiation', 'fetched_at', 'precipitation_mm', 'precipitation_requested'
+                'shortwave_radiation', 'tilted_radiation', 'fetched_at', 'precipitation_mm', 'precipitation_requested',
+                'snowfall', 'snow_depth', 'rain', 'dew_point_2m', 'supplemental_requested'
             ))) for row in rows])
             # Preserve legacy inputs used by saved runs without forecast_hour_inputs.
             # The authoritative renewable cache is weather_cache_hours above.
@@ -89,7 +110,7 @@ class WeatherRepository:
                 """, [(site_id, r['weather_time'], r['temperature'], r['wind_speed'],
                        r['cloud_cover'], r['shortwave_radiation'], r['tilted_radiation'],
                        key[4], key[5], r['fetched_at']) for r in rows])
-            else:
+            elif key[0] == 'historical':
                 connection.executemany("""
                     INSERT OR IGNORE INTO historical_weather_data
                     (site_id, latitude, longitude, weather_time, temperature,

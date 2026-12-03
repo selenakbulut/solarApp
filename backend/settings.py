@@ -10,6 +10,7 @@ class Settings:
     db_path: Path = PROJECT_DIR / "solar.db"
     daily_api_limit: int = 50
     request_timeout: float = 20
+    visual_crossing_daily_api_limit: int = 50
 
     @classmethod
     def from_environment(cls):
@@ -19,4 +20,7 @@ class Settings:
         limit = int(os.getenv("SOLAR_DAILY_API_LIMIT", "50"))
         if limit < 0:
             raise ValueError("SOLAR_DAILY_API_LIMIT negatif olamaz.")
-        return cls(path.resolve(), limit)
+        visual_limit = int(os.getenv("SOLAR_VISUAL_CROSSING_DAILY_API_LIMIT", "50"))
+        if visual_limit < 0:
+            raise ValueError("SOLAR_VISUAL_CROSSING_DAILY_API_LIMIT negatif olamaz.")
+        return cls(path.resolve(), limit, visual_crossing_daily_api_limit=visual_limit)

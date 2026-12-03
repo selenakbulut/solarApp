@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import json
 
 from ..database import transaction
 from ..errors import NotFoundError
@@ -12,7 +13,8 @@ class ForecastRepository:
     def __init__(self, db_path):
         self.db_path = db_path
 
-    def save(self, site, hourly, losses, coefficient, source, *, model_version='v1.0'):
+    def save(self, site, hourly, losses, coefficient, source, *, model_version='v1.0',
+             provider_snapshots=(), visual_hourly=()):
         created_at = datetime.now(timezone.utc).isoformat(timespec='seconds')
         columns = ('site_id', 'created_at', 'model_version', *PARAMETERS, *LOSS_COLUMNS, 'mounting_type')
         values = (site['id'], created_at, model_version, *(site[key] for key in PARAMETERS),
@@ -48,17 +50,70 @@ class ForecastRepository:
             connection.executemany("""
                 INSERT INTO forecast_hour_inputs
                 (run_id, forecast_time, temperature, wind_speed, cloud_cover,
-                 shortwave_radiation, tilted_radiation, precipitation_mm) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                 shortwave_radiation, tilted_radiation, precipitation_mm, snowfall, snow_depth, rain, dew_point_2m)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, [(run_id, row['forecast_time'], *(row.get(key) for key in
-                   ('temperature', 'wind_speed', 'cloud_cover', 'shortwave_radiation', 'tilted_radiation', 'precipitation_mm')))
+                   ('temperature', 'wind_speed', 'cloud_cover', 'shortwave_radiation', 'tilted_radiation',
+                    'precipitation_mm', 'snowfall', 'snow_depth', 'rain', 'dew_point_2m')))
                   for row in hourly])
+            connection.executemany("""
+                INSERT INTO forecast_weather_snapshots
+                (run_id, provider, request_id, fetched_at, irradiance_model, hourly_json)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, [(run_id, snapshot['provider'], snapshot['request_id'],
+                   snapshot['fetched_at'], snapshot['irradiance_model'],
+                   json.dumps(snapshot['hourly'], allow_nan=False)) for snapshot in provider_snapshots])
+            connection.executemany("""
+                INSERT INTO forecast_provider_results
+                (run_id, provider, forecast_time, predicted_energy_kwh, cell_temperature, clipping_loss_kwh)
+                VALUES (?, 'visual_crossing', ?, ?, ?, ?)
+            """, [(run_id, row['forecast_time'], row['predicted_energy_kwh'],
+                   row['cell_temperature'], row['clipping_loss_kwh']) for row in visual_hourly])
+            if visual_hourly:
+                connection.executemany("""
+                    INSERT INTO forecast_physical_baselines
+                    (run_id, provider, forecast_time, model_version, predicted_energy_kwh)
+                    VALUES (?, ?, ?, 'physical-v1', ?)
+                """, [(run_id, provider, row['forecast_time'], row['physical_energy_kwh'])
+                      for provider, rows in (('open_meteo', hourly), ('visual_crossing', visual_hourly))
+                      for row in rows])
         return run_id
+
+    def physical_baselines(self, run_id):
+        with transaction(self.db_path) as connection:
+            rows = connection.execute("""
+                SELECT provider, forecast_time, model_version, predicted_energy_kwh
+                FROM forecast_physical_baselines WHERE run_id=? ORDER BY forecast_time
+            """, (run_id,)).fetchall()
+        return [dict(row) for row in rows]
+
+    def visual_crossing_results(self, run_id):
+        with transaction(self.db_path) as connection:
+            return [dict(row) for row in connection.execute("""
+                SELECT forecast_time, predicted_energy_kwh FROM forecast_provider_results
+                WHERE run_id=? AND provider='visual_crossing' ORDER BY forecast_time
+            """, (run_id,))]
+
+    def weather_snapshots(self, run_id):
+        with transaction(self.db_path) as connection:
+            rows = connection.execute("""
+                SELECT provider, fetched_at, irradiance_model, hourly_json
+                FROM forecast_weather_snapshots WHERE run_id=?
+            """, (run_id,)).fetchall()
+        if not rows:
+            raise NotFoundError('Bu tahmin için sağlayıcı karşılaştırma verisi bulunamadı.')
+        return [{
+            'provider': row['provider'], 'fetched_at': row['fetched_at'],
+            'irradiance_model': row['irradiance_model'], 'hourly': json.loads(row['hourly_json']),
+        } for row in rows]
 
     def list(self, site_id):
         with transaction(self.db_path) as connection:
             return [dict(row) for row in connection.execute("""
                 SELECT r.*, COUNT(f.id) AS hour_count, MIN(f.forecast_time) AS first_time,
-                       MAX(f.forecast_time) AS last_time, COALESCE(m.source, 'legacy') AS source
+                       MAX(f.forecast_time) AS last_time, COALESCE(m.source, 'legacy') AS source,
+                       EXISTS(SELECT 1 FROM forecast_provider_results p
+                              WHERE p.run_id=r.id AND p.provider='visual_crossing') AS has_provider_comparison
                 FROM forecast_runs r JOIN forecast_results f ON f.run_id=r.id
                 LEFT JOIN forecast_metadata m ON m.run_id=r.id
                 WHERE r.site_id=? GROUP BY r.id ORDER BY r.id DESC
@@ -80,7 +135,7 @@ class ForecastRepository:
                        COALESCE(i.cloud_cover, w.cloud_cover) AS cloud_cover,
                        COALESCE(i.shortwave_radiation, w.shortwave_radiation) AS shortwave_radiation,
                        COALESCE(i.tilted_radiation, w.tilted_radiation) AS tilted_radiation,
-                       i.precipitation_mm
+                       i.precipitation_mm, i.snowfall, i.snow_depth, i.rain, i.dew_point_2m
                 FROM forecast_results f JOIN forecast_runs r ON r.id=f.run_id
                 LEFT JOIN forecast_hour_inputs i ON i.run_id=f.run_id AND i.forecast_time=f.forecast_time
                 LEFT JOIN weather_data w ON NOT ? AND w.site_id=r.site_id AND w.forecast_time=f.forecast_time

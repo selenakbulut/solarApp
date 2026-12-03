@@ -66,21 +66,24 @@ class ForecastCreate(InputModel):
     tilt: FiniteFloat | None = Field(default=None, ge=0, le=90)
     azimuth: FiniteFloat | None = Field(default=None, ge=-180, le=180)
     temperature_coefficient: FiniteFloat = Field(default=-0.004, ge=-0.02, le=0)
-    source: Literal["forecast", "historical"] = "forecast"
+    source: Literal["forecast", "historical", "previous_day1"] = "forecast"
     refresh_weather: bool = False
+    compare_weather_providers: bool = False
     forecast_days: int = Field(default=3, ge=1, le=7)
     start_date: date | None = None
     end_date: date | None = None
 
     @model_validator(mode="after")
     def valid_dates(self):
+        if self.source == "previous_day1" and self.compare_weather_providers:
+            raise ValueError("24 saat öncesi hava tahmini Open-Meteo Previous Runs üzerinden alınır.")
         if self.refresh_weather and self.source != "forecast":
             raise ValueError("Zorunlu hava yenilemesi yalnızca ileri tahminde kullanılabilir.")
         if self.source == "forecast" and self.start_date is None and self.end_date is None:
             return self
         if self.start_date is None or self.end_date is None:
             raise ValueError("Başlangıç ve bitiş tarihlerini birlikte seçin.")
-        max_days = 366 if self.source == "historical" else 7
+        max_days = 7 if self.source == "forecast" else 366
         if not 0 <= (self.end_date - self.start_date).days < max_days:
             raise ValueError(f"Tarih aralığı 1–{max_days} gün olmalı.")
         return self

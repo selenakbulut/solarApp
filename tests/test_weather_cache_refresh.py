@@ -41,7 +41,8 @@ def test_six_hour_refresh_preserves_saved_and_legacy_inputs(system):
         # Simulate a legacy run that relies on weather_data instead of snapshots.
         db.execute('DELETE FROM forecast_hour_inputs WHERE run_id=?', (first['run']['id'],))
     legacy = system.client.get(f"/forecasts/{first['run']['id']}").json()['hourly']
-    assert legacy == [{**row, 'precipitation_mm': None} for row in first['hourly']]
+    assert legacy == [{**row, 'precipitation_mm': None, 'snowfall': None, 'snow_depth': None,
+                       'rain': None, 'dew_point_2m': None} for row in first['hourly']]
     assert count(system, 'raw_api_responses') == 2
     create(system)
     assert len(system.calls) == 2
@@ -155,3 +156,42 @@ def test_precipitation_export_interval_cache_and_legacy_run(system, source, day)
     col = next(sheet.values).index('precipitation_mm') + 1
     assert sheet.cell(14, col).value == 2.4 and sheet.cell(15, col).value is None
     book.close()
+
+@pytest.mark.parametrize('source,day', [('forecast', '2026-10-27'), ('historical', '2026-10-10')])
+def test_snow_rain_and_dewpoint_survive_cache_and_run_migration(system, source, day):
+    from backend.database import initialize_database
+
+    request = dict(source=source, start_date=day, end_date=day)
+    old = create(system, **request)
+    fields = {'rain': 0.4, 'snowfall': 0.7, 'snow_depth': 0.03, 'dew_point_2m': -5.2}
+    with transaction(system.settings.db_path) as db:
+        for field in fields:
+            for table in ('forecast_hour_inputs', 'weather_cache_hours'):
+                db.execute(f"ALTER TABLE {table} DROP COLUMN {field}")
+        db.execute("ALTER TABLE weather_cache_hours DROP COLUMN supplemental_requested")
+    initialize_database(system.settings.db_path)
+
+    def snowy_response(url, *, params, timeout):
+        assert fields.keys() <= set(params['hourly'].split(','))
+        system.calls.append((url, params))
+        payload = fake_weather(params)
+        for key, value in fields.items():
+            for i, stamp in enumerate(payload['hourly']['time']):
+                if stamp.endswith('T13:00'):
+                    payload['hourly'][key][i] = value
+                if stamp.endswith('T14:00'):
+                    payload['hourly'][key][i] = None
+        return SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: payload)
+
+    system.app.state.weather.http_get = snowy_response
+    new = create(system, **request)
+    cached = create(system, **request)
+    assert new['weather_access'] == 'open_meteo' and cached['weather_access'] == 'cache'
+    assert len(system.calls) == 2
+    assert cached['hourly'] == new['hourly']
+    assert new['hourly'][12]['forecast_time'] == day + 'T12:00'
+    actual = system.client.get(f"/forecasts/{new['run']['id']}").json()['hourly']
+    assert all(actual[12][key] == value and actual[13][key] is None for key, value in fields.items())
+    legacy = system.client.get(f"/forecasts/{old['run']['id']}").json()['hourly']
+    assert all(row[key] is None for row in legacy for key in fields)
+    assert [r['predicted_energy_kwh'] for r in actual] == [r['predicted_energy_kwh'] for r in legacy]

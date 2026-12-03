@@ -29,10 +29,19 @@ def initialize_database(db_path):
     with transaction(db_path) as connection:
         connection.executescript((Path(__file__).with_name("schema.sql")).read_text())
         connection.execute("BEGIN IMMEDIATE")
+        request_columns = {row['name'] for row in connection.execute("PRAGMA table_info(api_requests)")}
+        if 'provider' not in request_columns:
+            connection.execute("ALTER TABLE api_requests ADD COLUMN provider TEXT NOT NULL DEFAULT 'open_meteo'")
+        if 'record_count' not in request_columns:
+            connection.execute("ALTER TABLE api_requests ADD COLUMN record_count INTEGER NOT NULL DEFAULT 1")
+        weather_columns = [(key, 'REAL') for key in
+                           ('precipitation_mm', 'snowfall', 'snow_depth', 'rain', 'dew_point_2m')]
         for table, columns in (
-            ('weather_cache_hours', [('precipitation_mm', 'REAL'),
-                                     ('precipitation_requested', 'INTEGER NOT NULL DEFAULT 0')]),
-            ('forecast_hour_inputs', [('precipitation_mm', 'REAL')]),
+            ('weather_cache_hours', weather_columns + [
+                ('precipitation_requested', 'INTEGER NOT NULL DEFAULT 0'),
+                ('supplemental_requested', 'INTEGER NOT NULL DEFAULT 0'),
+            ]),
+            ('forecast_hour_inputs', weather_columns),
         ):
             existing = {row['name'] for row in connection.execute(f"PRAGMA table_info({table})")}
             for column, definition in columns:

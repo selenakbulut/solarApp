@@ -21,6 +21,8 @@ def fake_weather(params):
         'time': times, 'temperature_2m': [20.0] * len(times),
         'wind_speed_10m': [5.0] * len(times), 'cloud_cover': [40.0] * len(times),
         'precipitation': [0.0] * len(times),
+        'snowfall': [0.0] * len(times), 'snow_depth': [0.0] * len(times),
+        'rain': [0.0] * len(times), 'dew_point_2m': [-1.5] * len(times),
         'shortwave_radiation': radiation, 'global_tilted_irradiance': radiation,
     }}
 

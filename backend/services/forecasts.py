@@ -30,6 +30,7 @@ def calculate_hourly_forecast(site, expected, weather, calculate_energy, kentpar
         hour_end = datetime.fromisoformat(stamp)
         row = weather_by_end[hour_end]
         energy, clipping = calculate_energy(row['tilted_radiation'], row['temperature'])
+        physical_energy = energy
         candidate = None
         if kentpark_automatic:
             candidate, _, _, _ = evaluate_kentpark_hour(
@@ -40,7 +41,7 @@ def calculate_hourly_forecast(site, expected, weather, calculate_energy, kentpar
         elif energy > 0:
             energy *= hourly_energy_factor(site, hour_end, weather_by_end)
         hourly.append({**row, 'forecast_time': row['weather_time'],
-                       'predicted_energy_kwh': energy, 'clipping_loss_kwh': clipping,
+                       'physical_energy_kwh': physical_energy, 'predicted_energy_kwh': energy, 'clipping_loss_kwh': clipping,
                        'cell_temperature': calculate_cell_temperature(row['tilted_radiation'], row['temperature'])})
     return hourly
 
@@ -70,7 +71,7 @@ class ForecastService:
         site['timezone'] = site_timezone(site)
         local_now = self.weather.clock().astimezone(ZoneInfo(site['timezone'])).replace(tzinfo=None)
         today = local_now.date()
-        if request.source == 'historical':
+        if request.source != 'forecast':
             start, end = request.start_date, request.end_date
             if end >= today - timedelta(days=1):
                 raise ValueError("Arşiv hesabında bitiş en geç önceki günün bir gün öncesi olmalı.")
@@ -92,15 +93,17 @@ class ForecastService:
             if not expected:
                 raise ValueError("Seçilen tarihte henüz başlamamış saatlik aralık kalmadı.")
         losses = self.sites.losses(site['id'])
+        compare_providers = request.compare_weather_providers
+        refresh_weather = request.refresh_weather or compare_providers
         try:
             weather, cache_source = self.weather.ensure_hours(
-                site, request.source, weather_hours, refresh_weather=request.refresh_weather,
+                site, request.source, weather_hours, refresh_weather=refresh_weather,
             )
         except (WeatherError, QuotaError) as error:
-            if request.source != 'forecast' or request.refresh_weather:
+            if request.source != 'forecast' or refresh_weather:
                 raise
             for old in self.runs.list(site['id']):
-                if old['source'] == 'historical':
+                if old['source'] not in ('forecast', 'legacy'):
                     continue
                 if request.start_date is not None and (
                     old['first_time'] != expected[0] or old['last_time'] != expected[-1]
@@ -121,6 +124,19 @@ class ForecastService:
                 result['warning'] = f"{error} Yeni tahmin oluşturulmadı; uyumlu eski kayıt gösteriliyor."
                 return result
             raise
+        visual_crossing, provider_warning = None, None
+        if compare_providers:
+            try:
+                visual_crossing = self.weather.capture_visual_crossing(site, weather_hours, kind=request.source)
+            except (WeatherError, QuotaError) as error:
+                provider_warning = f'Visual Crossing karşılaştırması kaydedilemedi. {error}'
+        snapshots = ()
+        if visual_crossing is not None:
+            snapshots = ({
+                'provider': 'open_meteo', 'request_id': weather[0]['request_id'],
+                'fetched_at': weather[0]['fetched_at'], 'irradiance_model': 'provider_gti',
+                'hourly': weather,
+            }, visual_crossing)
         calculate_energy = partial(
             calculate_production,
             dc_power_kwp=dc_power, inverter_power_kw=site['ac_power_kw'],
@@ -129,10 +145,16 @@ class ForecastService:
         )
         kentpark_automatic = is_kentpark(site)
         hourly = calculate_hourly_forecast(site, expected, weather, calculate_energy, kentpark_automatic)
+        visual_hourly = calculate_hourly_forecast(
+            site, expected, visual_crossing['hourly'], calculate_energy, kentpark_automatic,
+        ) if visual_crossing else ()
         run_id = self.runs.save(
             site, hourly, losses, request.temperature_coefficient, request.source,
             model_version=KENTPARK_AUTOMATIC_MODEL_VERSION if kentpark_automatic else GENERAL_MODEL_VERSION,
+            provider_snapshots=snapshots, visual_hourly=visual_hourly,
         )
         result = self.runs.get(run_id)
         result['weather_access'] = cache_source
+        if provider_warning:
+            result['warning'] = provider_warning
         return result
