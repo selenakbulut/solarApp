@@ -33,6 +33,27 @@ cd web
 npm run dev
 ```
 
+### Visual Crossing ile çalıştırma
+
+Visual Crossing’den veri almak için proje kökünde, `api.py` ile aynı klasörde
+bir `.env` dosyası oluştur ve API anahtarını bu dosyada tanımla.
+
+```dotenv
+VISUAL_CROSSING_API_KEY=BURAYA_API_ANAHTARIN
+```
+
+Sanal ortam aktifken `python-dotenv` paketini bir kez kur.
+
+```powershell
+python -m pip install python-dotenv
+```
+
+Backend’i `.env` dosyasını yükleyerek başlat.
+
+```powershell
+python -m uvicorn api:app --host 127.0.0.1 --port 8000 --env-file .env
+```
+
 - Uygulama: <http://127.0.0.1:5173>
 - Swagger API dokümantasyonu: <http://127.0.0.1:8000/docs>
 
