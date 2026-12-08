@@ -24,27 +24,25 @@ def _comparison_row(predictions, actual):
     return {'actual_energy_kwh': actual, **scores}
 
 
-def compare_provider_production(forecast, visual_rows, meter_rows):
-    if {row['forecast_time'] for row in visual_rows} != {row['forecast_time'] for row in forecast['hourly']}:
-        raise NotFoundError('Bu kayıt için iki sağlayıcının saatlik üretim sonuçları bulunamadı.')
-    return _compare_runs(forecast, visual_rows, meter_rows, ('open_meteo', 'visual_crossing'))
-
-
-def compare_saved_models(forecast, visual_rows, meter_rows, baseline_rows):
-    saved = compare_provider_production(forecast, visual_rows, meter_rows)
+def compare_saved_models(forecast, secondary_rows, meter_rows, baseline_rows):
+    hours = {'open_meteo': forecast['hourly']}
+    for row in secondary_rows:
+        hours.setdefault(row['provider'], []).append(row)
+    if len(hours) == 1:
+        raise NotFoundError('Bu kayıtta karşılaştırılacak ikinci sağlayıcı yok.')
+    saved = _compare_hours(forecast, hours, meter_rows)
     saved['physical'] = None
     if not baseline_rows:
         return saved
     versions = {row['model_version'] for row in baseline_rows}
-    expected = {row['forecast_time'] for row in forecast['hourly']}
-    hours = {}
-    for source in ('open_meteo', 'visual_crossing'):
-        hours[source] = [row for row in baseline_rows if row['provider'] == source]
-        if {row['forecast_time'] for row in hours[source]} != expected or len(versions) != 1:
+    base_hours = defaultdict(list)
+    for row in baseline_rows:
+        base_hours[row['provider']].append(row)
+    for source, rows in hours.items():
+        if ({row['forecast_time'] for row in base_hours[source]} !=
+                {row['forecast_time'] for row in rows} or len(versions) != 1):
             raise ValueError('Kayıtlı temel model saatleri veya sürümü tutarsız.')
-    base = compare_provider_production(
-        {**forecast, 'hourly': hours['open_meteo']}, hours['visual_crossing'], meter_rows,
-    )
+    base = _compare_hours(forecast, base_hours, meter_rows)
     base['model_version'] = versions.pop()
     for scope in ('hourly', 'daily'):
         for original, adjusted in zip(base[scope], saved[scope]):
@@ -78,17 +76,20 @@ def compare_historical_production(archive, prediction, meter_rows):
 
 
 def _compare_runs(forecast, other_hours, meter_rows, labels):
-    primary, secondary = labels
-    other = {row['forecast_time']: row['predicted_energy_kwh'] for row in other_hours}
+    return _compare_hours(forecast, dict(zip(labels, (forecast['hourly'], other_hours))), meter_rows)
+
+
+def _compare_hours(forecast, hours, meter_rows):
+    labels = list(hours)
+    predictions = {source: {row['forecast_time']: row['predicted_energy_kwh'] for row in rows}
+                   for source, rows in hours.items()}
+    common = set.intersection(*(set(mapping) for mapping in predictions.values()))
     actual = {row['production_time']: row['actual_energy_kwh'] for row in meter_rows}
     hourly = []
     days = defaultdict(list)
-    for row in forecast['hourly']:
-        stamp = row['forecast_time']
-        if stamp not in other:
-            continue
+    for stamp in sorted(common):
         item = {'forecast_time': stamp, **_comparison_row(
-            {primary: row['predicted_energy_kwh'], secondary: other[stamp]}, actual.get(stamp),
+            {source: mapping[stamp] for source, mapping in predictions.items()}, actual.get(stamp),
         )}
         hourly.append(item)
         days[production_day(stamp)].append(item)

@@ -130,13 +130,22 @@ class ForecastService:
                 visual_crossing = self.weather.capture_visual_crossing(site, weather_hours, kind=request.source)
             except (WeatherError, QuotaError) as error:
                 provider_warning = f'Visual Crossing karşılaştırması kaydedilemedi. {error}'
-        snapshots = ()
-        if visual_crossing is not None:
-            snapshots = ({
-                'provider': 'open_meteo', 'request_id': weather[0]['request_id'],
-                'fetched_at': weather[0]['fetched_at'], 'irradiance_model': 'provider_gti',
-                'hourly': weather,
-            }, visual_crossing)
+        extra = [visual_crossing] if visual_crossing else []
+        warnings = [provider_warning] if provider_warning else []
+        if request.include_met_norway:
+            try:
+                met = self.weather.capture_met_norway(site)
+                requested = set(expected)
+                available = sum(row['weather_time'] in requested for row in met['hourly'])
+                if available < len(expected):
+                    warnings.append(f'MET Norway saatlik kapsam: {available}/{len(expected)}.')
+                if available:
+                    extra.append(met)
+            except (WeatherError, QuotaError) as error:
+                warnings.append(str(error))
+        snapshots = ([{'provider': 'open_meteo', 'request_id': weather[0]['request_id'],
+                       'fetched_at': weather[0]['fetched_at'], 'irradiance_model': 'provider_gti',
+                       'hourly': weather}] + extra) if extra else []
         calculate_energy = partial(
             calculate_production,
             dc_power_kwp=dc_power, inverter_power_kw=site['ac_power_kw'],
@@ -145,16 +154,19 @@ class ForecastService:
         )
         kentpark_automatic = is_kentpark(site)
         hourly = calculate_hourly_forecast(site, expected, weather, calculate_energy, kentpark_automatic)
-        visual_hourly = calculate_hourly_forecast(
-            site, expected, visual_crossing['hourly'], calculate_energy, kentpark_automatic,
-        ) if visual_crossing else ()
+        secondary = {}
+        for snapshot in extra:
+            covered = {row['weather_time'] for row in snapshot['hourly']}
+            labels = [stamp for stamp in expected if stamp in covered]
+            secondary[snapshot['provider']] = calculate_hourly_forecast(
+                site, labels, snapshot['hourly'], calculate_energy, kentpark_automatic)
         run_id = self.runs.save(
             site, hourly, losses, request.temperature_coefficient, request.source,
             model_version=KENTPARK_AUTOMATIC_MODEL_VERSION if kentpark_automatic else GENERAL_MODEL_VERSION,
-            provider_snapshots=snapshots, visual_hourly=visual_hourly,
+            provider_snapshots=snapshots, secondary=secondary,
         )
         result = self.runs.get(run_id)
         result['weather_access'] = cache_source
-        if provider_warning:
-            result['warning'] = provider_warning
+        if warnings:
+            result['warning'] = ' '.join(warnings)
         return result

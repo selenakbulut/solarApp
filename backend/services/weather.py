@@ -1,4 +1,6 @@
+import json
 import math
+from email.utils import parsedate_to_datetime
 import threading
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -7,6 +9,7 @@ import requests
 
 from ..errors import WeatherError
 from ..repositories.weather import WeatherRepository
+from . import met_norway
 from .visual_crossing import (
     IRRADIANCE_MODEL,
     estimate_visual_crossing_tilted_radiation,
@@ -109,6 +112,52 @@ class WeatherService:
             'fetched_at': self.clock().isoformat(), 'irradiance_model': IRRADIANCE_MODEL,
             'hourly': estimate_visual_crossing_tilted_radiation(hours, site),
         }
+
+    def capture_met_norway(self, site):
+        params = met_norway.request_params(site)
+        key = json.dumps(params, sort_keys=True)
+        with self.lock:
+            now = self.clock()
+            cached = self.repo.cached_met_response(key)
+            if cached and now < datetime.fromisoformat(cached['refresh_after']):
+                payload = json.loads(cached['payload_json'])
+                request_id, fetched = cached['request_id'], cached['fetched_at']
+            else:
+                headers = {'User-Agent': 'solarApp/1.0 (https://github.com/selenakbulut/solarApp)'}
+                if cached and cached['last_modified']:
+                    headers['If-Modified-Since'] = cached['last_modified']
+                request_id = self.repo.reserve_request(met_norway.URL, now, self.settings.daily_api_limit,
+                                                       provider='met_norway')
+                audit_id = request_id
+                raw, status, success = None, None, False
+                try:
+                    response = self.http_get(met_norway.URL, params=params, headers=headers,
+                                             timeout=self.settings.request_timeout)
+                    status = response.status_code
+                    response.raise_for_status()
+                    if status == 304 and cached:
+                        payload = json.loads(cached['payload_json'])
+                        request_id, fetched = cached['request_id'], cached['fetched_at']
+                    else:
+                        raw = payload = response.json()
+                        fetched = now.isoformat()
+                    hours = met_norway.hourly_weather(payload, site)
+                    if not hours:
+                        raise ValueError('Saatlik MET Norway verisi yok.')
+                    refresh = now + timedelta(hours=3)
+                    if response.headers.get('Expires'):
+                        refresh = max(refresh, parsedate_to_datetime(response.headers['Expires']))
+                    success = True
+                except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+                    raise WeatherError(f'MET Norway verisi alınamadı: {exc}') from exc
+                finally:
+                    self.repo.finish_request(audit_id, met_norway.URL, params, raw, now, status, success)
+                self.repo.cache_met_response(key, request_id, refresh.isoformat(),
+                                             response.headers.get('Last-Modified', headers.get('If-Modified-Since')))
+                return dict(provider='met_norway', request_id=request_id, fetched_at=fetched,
+                            irradiance_model=met_norway.MODEL, hourly=hours)
+        return dict(provider='met_norway', request_id=request_id, fetched_at=fetched,
+                    irradiance_model=met_norway.MODEL, hourly=met_norway.hourly_weather(payload, site))
 
     def geocode(self, name):
         query = name.strip().casefold()

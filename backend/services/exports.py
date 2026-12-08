@@ -21,7 +21,8 @@ def forecast_export(forecast, kind):
 
 
 def provider_workbook(result, weather):
-    names = {'open_meteo': 'Open-Meteo', 'visual_crossing': 'Visual Crossing'}
+    names = {'open_meteo': 'Open-Meteo', 'visual_crossing': 'Visual Crossing', 'met_norway': 'MET Norway'}
+    names = {key: name for key, name in names.items() if key in result['metrics']}
     labels = {'forecast_time': 'Saat başlangıcı', 'date': 'Üretim günü',
               'actual_energy_kwh': 'Gerçek üretim (kWh)', 'matched_hours': 'Eşleşen saat',
               'forecast_hours': 'Tahmin saati'}
@@ -34,7 +35,9 @@ def provider_workbook(result, weather):
                      'wind_speed': 'Rüzgâr (km/sa)', 'cloud_cover': 'Bulutluluk (%)',
                      'shortwave_radiation': 'Yatay ışınım (W/m²)', 'tilted_radiation': 'Eğimli ışınım (W/m²)',
                      'precipitation_mm': 'Yağış (mm)', 'snowfall': 'Kar yağışı (cm)',
-                     'snow_depth': 'Kar derinliği (m)', 'rain': 'Yağmur (mm)', 'dew_point_2m': 'Çiğ noktası (°C)'}
+                     'snow_depth': 'Kar derinliği (m)', 'rain': 'Yağmur (mm)', 'dew_point_2m': 'Çiğ noktası (°C)',
+                     'cloud_low': 'Alçak bulut (%)', 'cloud_medium': 'Orta bulut (%)',
+                     'cloud_high': 'Yüksek bulut (%)', 'updated_at': 'MET yayın zamanı (UTC)'}
     output = BytesIO()
     with pd.ExcelWriter(output, engine='openpyxl') as writer:
         summary = []

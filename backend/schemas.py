@@ -69,12 +69,15 @@ class ForecastCreate(InputModel):
     source: Literal["forecast", "historical", "previous_day1"] = "forecast"
     refresh_weather: bool = False
     compare_weather_providers: bool = False
+    include_met_norway: bool = False
     forecast_days: int = Field(default=3, ge=1, le=7)
     start_date: date | None = None
     end_date: date | None = None
 
     @model_validator(mode="after")
     def valid_dates(self):
+        if self.include_met_norway and (self.source != "forecast" or not self.compare_weather_providers):
+            raise ValueError("MET Norway için ileri tahmin ve kaynak karşılaştırması seçilmeli.")
         if self.source == "previous_day1" and self.compare_weather_providers:
             raise ValueError("24 saat öncesi hava tahmini Open-Meteo Previous Runs üzerinden alınır.")
         if self.refresh_weather and self.source != "forecast":

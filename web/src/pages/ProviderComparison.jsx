@@ -4,11 +4,12 @@ import { createdLabel, dateLabel, number, runLabel, useApi } from '../api';
 import { EnergyChart } from '../components/Charts';
 import { Button, DataTable, Empty, ErrorState, Field, Loading, PageHeading, Panel, Tabs } from '../components/ui';
 
-const providers = [
+const sources = [
   { id: 'open_meteo', label: 'Open‑Meteo', color: 'var(--color-energy)' },
   { id: 'visual_crossing', label: 'Visual Crossing', color: '#6556a3' },
+  { id: 'met_norway', label: 'MET Norway', color: '#287598' },
 ];
-const series = [
+const chartSeries = providers => [
   ...providers.map(({ id, label, color }) => ({ key: `${id}_kwh`, label, color })),
   { key: 'actual_energy_kwh', label: 'Gerçek üretim', color: '#267653' },
 ];
@@ -32,16 +33,22 @@ function SavedWeather({ runId, revision, day }) {
   if (weather.loading) return <Loading />;
   if (weather.error) return <ErrorState error={weather.error} onRetry={weather.reload} />;
   if (!weather.data) return null;
-  return <Panel title="Saatlik hava verileri">
-    <div className="stack">{providers.map(({ id, label }) => {
+  return <Panel title="Saatlik hava verileri" description={`Saha koordinatları: ${weather.data.latitude}°, ${weather.data.longitude}°`}>
+    <div className="stack">{sources.filter(({ id }) => weather.data.providers[id]).map(({ id, label }) => {
       const snapshot = weather.data.providers[id];
+      const columns = id === 'met_norway' ? [...weatherColumns,
+        { key: 'cloud_low', label: 'Alçak bulut (%)' },
+        { key: 'cloud_medium', label: 'Orta bulut (%)' },
+        { key: 'cloud_high', label: 'Yüksek bulut (%)' },
+      ] : weatherColumns;
       const rows = snapshot.hourly.filter(row => !day || row.weather_time.startsWith(day)).map(({ weather_time, ...hour }) => ({ ...hour, forecast_time: weather_time }));
       return <section className="stack" key={id}>
         <h3>{label}</h3>
+        {id === 'met_norway' && <p className="muted"><a href="https://api.met.no/weatherapi/locationforecast/2.0/documentation">MET Norway Locationforecast</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Yatay ışınım toplam bulutluluktan, eğimli ışınım panel yöneliminden modellenmiştir.</p>}
         <p className="muted">Veri çekimi {createdLabel(snapshot.fetched_at)} (TSİ).
           {id === 'visual_crossing' && ' Eğimli ışınım yatay ışınımdan hesaplandı.'}</p>
-        <TableDownloads rows={rows} columns={weatherColumns} filename={`tahmin_${runId}_${id}_hava${day ? `_${day}` : ''}`} sheetName="Saatlik hava" />
-        <DataTable key={day} rows={rows} columns={weatherColumns} caption={`${label} saatlik hava verileri`} />
+        <TableDownloads rows={rows} columns={columns} filename={`tahmin_${runId}_${id}_hava${day ? `_${day}` : ''}`} sheetName="Saatlik hava" />
+        <DataTable key={day} rows={rows} columns={columns} caption={`${label} saatlik hava verileri`} />
       </section>;
     })}</div>
   </Panel>;
@@ -58,6 +65,8 @@ function ProviderResults({ runId, revision }) {
   if (!saved) return null;
   const automaticLabel = saved.model_version === 'v2.1-kentpark-auto' ? 'Kentpark otomatik kuralları' : 'Kayıtlı üretim modeli';
   const data = model === 'physical' && saved.physical ? saved.physical : saved;
+  const providers = sources.filter(({ id }) => id in data.metrics);
+  const series = chartSeries(providers);
   const showGain = Boolean(saved.physical && data === saved);
   const daily = mode === 'daily';
   const days = [...new Set(data.hourly.map(row => row.forecast_time.slice(0, 10)))];
@@ -96,8 +105,9 @@ function ProviderResults({ runId, revision }) {
           const absoluteError = matched.reduce((total, row) => total + Math.abs(row[`${id}_error_kwh`]), 0);
           return `${label}: ${number(absoluteError / matched.length, 2)} kWh`;
         }).join(' · ')}`
-        : 'Gerçek üretim kaydı bekleniyor. İki kaynağın kayıtlı tahminleri aşağıda gösteriliyor.'}</p>
-      <EnergyChart data={rows} timeKey={daily ? 'date' : 'forecast_time'} series={matched.length ? series : series.slice(0, 2)} />
+        : 'Gerçek üretim kaydı bekleniyor. Kaynakların ortak saatlerdeki tahminleri aşağıda gösteriliyor.'}</p>
+      <p className="muted">Karşılaştırma, kayıtlı kaynakların ortak tahmin saatlerini kapsar.</p>
+      <EnergyChart data={rows} timeKey={daily ? 'date' : 'forecast_time'} series={matched.length ? series : series.slice(0, -1)} />
       {daily && <p className="muted">Gerçek üretim varsa günlük toplamlar ortak saatlerden hesaplanır. Gerçek üretim henüz yoksa tüm tahmin saatleri toplanır.</p>}
       <TableDownloads rows={rows.map(row => ({ ...row,
         ...Object.fromEntries(providers.map(({ id }) => [`${id}_direction`, directions[row[`${id}_direction`]] ?? null])),
@@ -120,13 +130,13 @@ export default function ProviderComparisonPage({ site, revision, onNavigate }) {
   const selected = options.find(run => run.id === selection) ?? options[0];
   const runId = selected?.id;
   return <div className="stack page-content">
-    <PageHeading title="Kaynak karşılaştırması" description="Open‑Meteo ve Visual Crossing tahminlerini gerçek üretimle karşılaştır." />
+    <PageHeading title="Kaynak karşılaştırması" description="Hava kaynaklarından hesaplanan üretim tahminlerini gerçek üretimle karşılaştır." />
     {runs.loading ? <Loading /> : runs.error ? <ErrorState error={runs.error} onRetry={runs.reload} /> : !runId ?
-      <Empty title="Çift kaynaklı üretim tahmini yok" action={site && <Button onClick={() => onNavigate('forecasts')}>Üretim tahminine git</Button>}>
-        {site ? 'İleri tahmin veya arşiv hesabı oluştururken iki kaynak seçeneğini işaretle.' : 'Karşılaştırma için önce bir santral seç.'}
+      <Empty title="Çok kaynaklı üretim tahmini yok" action={site && <Button onClick={() => onNavigate('forecasts')}>Üretim tahminine git</Button>}>
+        {site ? 'İleri tahmin veya arşiv hesabı oluştururken kaynak karşılaştırma seçeneğini işaretle.' : 'Karşılaştırma için önce bir santral seç.'}
       </Empty> : <>
         <Panel title="Kayıtlı tahmin" description={site.name}>
-          <Field label="Çift kaynaklı tahmin sürümü"><select value={runId} onChange={event => setSelection(Number(event.target.value))}>
+          <Field label="Çok kaynaklı tahmin sürümü"><select value={runId} onChange={event => setSelection(Number(event.target.value))}>
             {options.map(run => <option key={run.id} value={run.id}>{runLabel(run)}</option>)}
           </select></Field>
           {selected.source === 'historical' && <p className="muted">Bu kayıt geçmiş hava verileriyle hesaplandı. Yüzdeler arşiv hesabının gerçek üretimle uyumunu gösterir.</p>}

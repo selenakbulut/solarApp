@@ -75,12 +75,14 @@ def forecast_weather_sources(run_id: PositiveId, request: Request):
             'precipitation_mm', 'snowfall', 'snow_depth', 'rain', 'dew_point_2m')
     providers = {}
     for snapshot in snapshots:
-        hours = [{'weather_time': row['weather_time'], **{key: row.get(key) for key in keys}}
+        hours = [{'weather_time': row['weather_time'], **{key: row.get(key) for key in keys},
+                  **{key: row[key] for key in ('cloud_low', 'cloud_medium', 'cloud_high', 'updated_at') if key in row}}
                  for row in snapshot['hourly'] if row['weather_time'] in saved_hours]
         providers[snapshot['provider']] = {**snapshot, 'hourly': start_rows(hours, key='weather_time')}
     return {
         'run_id': run_id, 'timestamp_semantics': 'interval_start',
         'timezone': forecast['metadata']['timezone'],
+        'latitude': forecast['metadata']['latitude'], 'longitude': forecast['metadata']['longitude'],
         'providers': providers,
     }
 
@@ -98,7 +100,7 @@ def compare_forecast_providers(run_id: PositiveId, request: Request):
     state = request.app.state
     forecast = state.runs.get(run_id, snapshot_only=True)
     result = compare_saved_models(
-        forecast, state.runs.visual_crossing_results(run_id),
+        forecast, state.runs.provider_results(run_id),
         state.actuals.list(forecast['run']['site_id']), state.runs.physical_baselines(run_id),
     )
     if result['physical']:

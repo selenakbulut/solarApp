@@ -66,3 +66,28 @@ CREATE TABLE IF NOT EXISTS forecast_physical_baselines (
     PRIMARY KEY(run_id, provider, forecast_time),
     FOREIGN KEY(run_id, provider) REFERENCES forecast_weather_snapshots(run_id, provider) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS met_response_cache (
+    location_key TEXT PRIMARY KEY,
+    request_id INTEGER NOT NULL REFERENCES api_requests(id),
+    refresh_after TEXT NOT NULL,
+    last_modified TEXT
+);
+
+CREATE VIEW IF NOT EXISTS provider_hourly_comparison AS
+WITH predictions AS (
+    SELECT run_id, forecast_time, 'open_meteo' AS provider, predicted_energy_kwh
+    FROM forecast_results
+    UNION ALL
+    SELECT run_id, forecast_time, provider, predicted_energy_kwh FROM forecast_provider_results
+)
+SELECT p.run_id, r.site_id, p.provider,
+       strftime('%Y-%m-%dT%H:%M', p.forecast_time, '-1 hour') AS hour_start,
+       m.latitude, m.longitude, r.model_version, s.irradiance_model,
+       p.predicted_energy_kwh, a.actual_energy_kwh,
+       p.predicted_energy_kwh - a.actual_energy_kwh AS error_kwh
+FROM predictions p
+JOIN forecast_runs r ON r.id = p.run_id
+JOIN forecast_metadata m ON m.run_id = p.run_id
+JOIN forecast_weather_snapshots s ON s.run_id = p.run_id AND s.provider = p.provider
+LEFT JOIN actual_production a ON a.site_id = r.site_id AND a.production_time = p.forecast_time;

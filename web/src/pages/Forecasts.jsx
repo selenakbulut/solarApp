@@ -30,6 +30,8 @@ function ForecastForm({ site, onClose, onCreated }) {
     if (!past && form.has('refresh_weather')) body.refresh_weather = true;
     if (source !== 'previous_day1' && compareProviders) body.compare_weather_providers = true;
 
+    if (!past && compareProviders) body.include_met_norway = true;
+
     for (const key of ['panel_count', 'panel_power_wp', 'ac_power_kw', 'tilt', 'azimuth', 'site_age_years']) body[key] = Number(form.get(key));
     body.temperature_coefficient = Number(form.get('coefficient')) / 100;
     const ratio = body.panel_count * body.panel_power_wp / 1000 / body.ac_power_kw;
@@ -67,7 +69,7 @@ function ForecastForm({ site, onClose, onCreated }) {
         )}
         {source !== 'previous_day1' && <label className="checkbox-row">
           <input type="checkbox" checked={compareProviders} onChange={event => setCompareProviders(event.target.checked)} />
-          <span>Open‑Meteo ve Visual Crossing ile ayrı {historical ? 'arşiv hesabı' : 'tahmin'} oluştur</span>
+          <span>{historical ? 'Open‑Meteo ve Visual Crossing ile ayrı arşiv hesabı oluştur' : 'Open‑Meteo, Visual Crossing ve MET Norway ile ayrı tahmin oluştur'}</span>
         </label>}
         {historical && compareProviders && <p className="muted">Visual Crossing saatlik arşiv kayıtlarını kotadan düşer. Kota yetmezse Open‑Meteo hesabı kaydedilir.</p>}
         <details className="details" open><summary><SlidersHorizontal size={16} />Teknik parametreler<span>Santral değerleriyle dolduruldu</span></summary><div className="form-grid form-grid-3 details-content">

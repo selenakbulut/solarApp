@@ -140,3 +140,19 @@ class WeatherRepository:
             connection.execute("""
                 INSERT OR REPLACE INTO location_results VALUES (?, ?, ?)
             """, (query, json.dumps(result, ensure_ascii=False), now.isoformat()))
+
+    def cached_met_response(self, location_key):
+        with transaction(self.db_path) as db:
+            row = db.execute("""
+                SELECT c.*, r.payload_json, r.fetched_at FROM met_response_cache c
+                JOIN raw_api_responses r ON r.request_id=c.request_id WHERE c.location_key=?
+            """, (location_key,)).fetchone()
+        return dict(row) if row else None
+
+    def cache_met_response(self, location_key, request_id, refresh_after, last_modified):
+        with transaction(self.db_path) as db:
+            db.execute("""
+                INSERT INTO met_response_cache VALUES (?, ?, ?, ?)
+                ON CONFLICT(location_key) DO UPDATE SET request_id=excluded.request_id,
+                    refresh_after=excluded.refresh_after, last_modified=excluded.last_modified
+            """, (location_key, request_id, refresh_after, last_modified))
