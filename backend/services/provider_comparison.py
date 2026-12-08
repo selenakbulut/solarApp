@@ -30,7 +30,7 @@ def compare_saved_models(forecast, secondary_rows, meter_rows, baseline_rows):
         hours.setdefault(row['provider'], []).append(row)
     if len(hours) == 1:
         raise NotFoundError('Bu kayıtta karşılaştırılacak ikinci sağlayıcı yok.')
-    saved = _compare_hours(forecast, hours, meter_rows)
+    saved = compare_hourly_sources(forecast, hours, meter_rows)
     saved['physical'] = None
     if not baseline_rows:
         return saved
@@ -42,7 +42,7 @@ def compare_saved_models(forecast, secondary_rows, meter_rows, baseline_rows):
         if ({row['forecast_time'] for row in base_hours[source]} !=
                 {row['forecast_time'] for row in rows} or len(versions) != 1):
             raise ValueError('Kayıtlı temel model saatleri veya sürümü tutarsız.')
-    base = _compare_hours(forecast, base_hours, meter_rows)
+    base = compare_hourly_sources(forecast, base_hours, meter_rows)
     base['model_version'] = versions.pop()
     for scope in ('hourly', 'daily'):
         for original, adjusted in zip(base[scope], saved[scope]):
@@ -76,10 +76,10 @@ def compare_historical_production(archive, prediction, meter_rows):
 
 
 def _compare_runs(forecast, other_hours, meter_rows, labels):
-    return _compare_hours(forecast, dict(zip(labels, (forecast['hourly'], other_hours))), meter_rows)
+    return compare_hourly_sources(forecast, dict(zip(labels, (forecast['hourly'], other_hours))), meter_rows)
 
 
-def _compare_hours(forecast, hours, meter_rows):
+def compare_hourly_sources(forecast, hours, meter_rows):
     labels = list(hours)
     predictions = {source: {row['forecast_time']: row['predicted_energy_kwh'] for row in rows}
                    for source, rows in hours.items()}

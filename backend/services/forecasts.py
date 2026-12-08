@@ -7,6 +7,7 @@ from ..errors import QuotaError, WeatherError
 from ..model import calculate_cell_temperature, calculate_production
 from ..repositories.forecasts import ForecastRepository, PARAMETERS
 from ..repositories.sites import SiteRepository
+from .met_layer_trial import VERSION as MET_TRIAL_VERSION, build_trial
 from .kentpark_candidate import is_kentpark
 from .model_test import (
     KENTPARK_AUTOMATIC_MODEL_VERSION,
@@ -155,15 +156,18 @@ class ForecastService:
         kentpark_automatic = is_kentpark(site)
         hourly = calculate_hourly_forecast(site, expected, weather, calculate_energy, kentpark_automatic)
         secondary = {}
+        met_trial = None
         for snapshot in extra:
             covered = {row['weather_time'] for row in snapshot['hourly']}
             labels = [stamp for stamp in expected if stamp in covered]
             secondary[snapshot['provider']] = calculate_hourly_forecast(
                 site, labels, snapshot['hourly'], calculate_energy, kentpark_automatic)
+            if snapshot['provider'] == 'met_norway' and kentpark_automatic:
+                met_trial = MET_TRIAL_VERSION, build_trial(site, snapshot['hourly'], labels, calculate_energy)
         run_id = self.runs.save(
             site, hourly, losses, request.temperature_coefficient, request.source,
             model_version=KENTPARK_AUTOMATIC_MODEL_VERSION if kentpark_automatic else GENERAL_MODEL_VERSION,
-            provider_snapshots=snapshots, secondary=secondary,
+            provider_snapshots=snapshots, secondary=secondary, met_trial=met_trial,
         )
         result = self.runs.get(run_id)
         result['weather_access'] = cache_source

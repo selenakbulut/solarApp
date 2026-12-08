@@ -22,6 +22,18 @@ def request_params(site):
     return params
 
 
+def precipitation_details(period):
+    symbol = period.get('summary', {}).get('symbol_code')
+    phase = None
+    if symbol:
+        for token, label in (('sleet', 'Karla karışık yağmur'), ('snow', 'Kar'), ('rain', 'Yağmur')):
+            if token in symbol:
+                phase = label
+                break
+    return {'weather_symbol': symbol, 'precipitation_type': phase,
+            'precipitation_mm': period['details'].get('precipitation_amount')}
+
+
 def hourly_weather(payload, site):
     properties = payload['properties']
     if properties['meta']['units']['wind_speed'] != 'm/s':
@@ -59,7 +71,7 @@ def hourly_weather(payload, site):
             'cloud_medium': average('cloud_area_fraction_medium'),
             'cloud_high': average('cloud_area_fraction_high'),
             'wind_speed': (a['wind_speed'] + b['wind_speed']) / 2 * 3.6,
-            'precipitation_mm': first['data']['next_1_hours']['details'].get('precipitation_amount'),
+            **precipitation_details(first['data']['next_1_hours']),
             'dew_point_2m': average('dew_point_temperature'),
             'updated_at': properties['meta']['updated_at'],
         })

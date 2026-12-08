@@ -7,6 +7,7 @@ from ..schemas import ForecastCreate
 from ..services.hour_labels import forecast_response, interval_start, start_rows
 from ..services.exports import forecast_export, provider_workbook
 from ..services.kentpark_candidate import candidate_preview
+from ..services.met_layer_trial import layer_test
 from ..services.model_test import preview_model
 from ..services.provider_comparison import compare_historical_production, compare_saved_models
 
@@ -135,3 +136,14 @@ def compare_scenarios(request: Request, first_run_id: Annotated[int, Query(gt=0)
                       second_run_id: Annotated[int, Query(gt=0)]):
     result = request.app.state.comparison.scenarios(first_run_id, second_run_id)
     return {**result, 'hourly': start_rows(result['hourly'])}
+
+@router.get('/forecasts/{run_id}/met-layer-test')
+def get_met_layer_test(run_id: PositiveId, request: Request):
+    state = request.app.state
+    return layer_test(state.runs, state.actuals, run_id)
+
+
+@router.post('/forecasts/{run_id}/met-layer-test')
+def save_met_layer_test(run_id: PositiveId, request: Request):
+    state = request.app.state
+    return layer_test(state.runs, state.actuals, run_id, create=True)

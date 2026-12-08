@@ -10,6 +10,7 @@ const ActualsPage = lazy(() => import('./pages/Actuals').then(module => ({ defau
 const ComparisonPage = lazy(() => import('./pages/Analysis').then(module => ({ default: module.ComparisonPage })));
 const ScenariosPage = lazy(() => import('./pages/Analysis').then(module => ({ default: module.ScenariosPage })));
 
+const MetLayerTestPage = lazy(() => import('./pages/MetLayerTest'));
 const ModelTestPage = lazy(() => import('./pages/ModelTest'));
 const ProviderComparisonPage = lazy(() => import('./pages/ProviderComparison'));
 const HistoricalComparisonPage = lazy(() => import('./pages/HistoricalComparison'));
@@ -19,6 +20,7 @@ const pages = [
   { id: 'sites', label: 'Santraller ve kayıplar', icon: Building2 },
   { id: 'actuals', label: 'Gerçek üretim', icon: Upload },
   { id: 'model-test', label: 'Model testi', icon: FlaskConical },
+  { id: 'met-layer-test', label: 'MET Norway model testi', icon: FlaskConical },
   { id: 'comparison', label: 'Karşılaştırma', icon: GitCompareArrows },
   { id: 'provider-comparison', label: 'Kaynak karşılaştırması', icon: GitCompareArrows },
   { id: 'historical-comparison', label: 'Arşiv ve Tahmin', icon: CalendarDays },
@@ -109,6 +111,7 @@ export function App() {
           {route.page === 'forecasts' && <ForecastsPage site={selected} onNavigate={navigate} revision={revision} onForecastCreated={usage.reload} />}
           {route.page === 'sites' && <SitesPage sites={sites.data || []} site={selected} onSitesChanged={created => { if (created) { setFlash(`${created.name} santrali eklendi.`); navigate('sites', created.id); } setRevision(v => v + 1); }} />}
           {route.page === 'actuals' && <ActualsPage sites={sites.data || []} site={selected} />}
+          {route.page === 'met-layer-test' && <MetLayerTestPage site={selected} revision={revision} />}
           {route.page === 'model-test' && <ModelTestPage site={selected} revision={revision} />}
           {route.page === 'comparison' && <ComparisonPage site={selected} onNavigate={navigate} />}
           {route.page === 'provider-comparison' && <ProviderComparisonPage site={selected} revision={revision} onNavigate={navigate} />}

@@ -14,7 +14,7 @@ class ForecastRepository:
         self.db_path = db_path
 
     def save(self, site, hourly, losses, coefficient, source, *, model_version='v1.0',
-             provider_snapshots=(), secondary=None):
+             provider_snapshots=(), secondary=None, met_trial=None):
         secondary = secondary or {}
         created_at = datetime.now(timezone.utc).isoformat(timespec='seconds')
         columns = ('site_id', 'created_at', 'model_version', *PARAMETERS, *LOSS_COLUMNS, 'mounting_type')
@@ -79,7 +79,36 @@ class ForecastRepository:
                 """, [(run_id, provider, row['forecast_time'], row['physical_energy_kwh'])
                       for provider, rows in {'open_meteo': hourly, **secondary}.items()
                       for row in rows])
+            if met_trial:
+                self._insert_met_trial(connection, run_id, *met_trial)
         return run_id
+
+    @staticmethod
+    def _insert_met_trial(db, run_id, version, rows):
+        db.execute("""
+            INSERT INTO met_layer_trials(run_id,version,created_at,hourly_json) VALUES (?,?,?,?)
+            ON CONFLICT(run_id,version) DO NOTHING
+        """, (run_id, version, datetime.now(timezone.utc).isoformat(), json.dumps(rows, allow_nan=False)))
+
+    def save_met_trial(self, run_id, version, rows):
+        with transaction(self.db_path) as db:
+            self._insert_met_trial(db, run_id, version, rows)
+
+    def met_trial(self, run_id, version):
+        with transaction(self.db_path) as db:
+            row = db.execute("SELECT created_at,hourly_json FROM met_layer_trials WHERE run_id=? AND version=?",
+                             (run_id, version)).fetchone()
+        if row:
+            return row['created_at'], json.loads(row['hourly_json'])
+
+    def met_raw_weather(self, run_id):
+        with transaction(self.db_path) as db:
+            row = db.execute("""
+                SELECT r.payload_json FROM forecast_weather_snapshots s
+                JOIN raw_api_responses r ON r.request_id=s.request_id
+                WHERE s.run_id=? AND s.provider='met_norway'
+            """, (run_id,)).fetchone()
+        return json.loads(row[0]) if row else None
 
     def physical_baselines(self, run_id):
         with transaction(self.db_path) as connection:
@@ -115,7 +144,9 @@ class ForecastRepository:
                 SELECT r.*, COUNT(f.id) AS hour_count, MIN(f.forecast_time) AS first_time,
                        MAX(f.forecast_time) AS last_time, COALESCE(m.source, 'legacy') AS source,
                        EXISTS(SELECT 1 FROM forecast_provider_results p
-                              WHERE p.run_id=r.id) AS has_provider_comparison
+                              WHERE p.run_id=r.id) AS has_provider_comparison,
+                       EXISTS(SELECT 1 FROM forecast_provider_results p
+                              WHERE p.run_id=r.id AND p.provider='met_norway') AS has_met_norway
                 FROM forecast_runs r JOIN forecast_results f ON f.run_id=r.id
                 LEFT JOIN forecast_metadata m ON m.run_id=r.id
                 WHERE r.site_id=? GROUP BY r.id ORDER BY r.id DESC

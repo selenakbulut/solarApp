@@ -91,3 +91,11 @@ JOIN forecast_runs r ON r.id = p.run_id
 JOIN forecast_metadata m ON m.run_id = p.run_id
 JOIN forecast_weather_snapshots s ON s.run_id = p.run_id AND s.provider = p.provider
 LEFT JOIN actual_production a ON a.site_id = r.site_id AND a.production_time = p.forecast_time;
+
+CREATE TABLE IF NOT EXISTS met_layer_trials (
+    run_id INTEGER NOT NULL REFERENCES forecast_runs(id) ON DELETE CASCADE,
+    version TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    hourly_json TEXT NOT NULL,
+    PRIMARY KEY(run_id, version)
+);
