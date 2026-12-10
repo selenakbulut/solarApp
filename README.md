@@ -101,3 +101,27 @@ Proje kökünde çalıştır:
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .\.venv\Scripts\python.exe -m pytest -q
 ```
+## Kaynak karşılaştırması (Open-Meteo, Visual Crossing, MET Norway)
+
+`POST /source-comparisons` seçilen kaynaklardan aynı saatler için üretim hesaplar ve kaydeder:
+
+- **Saat:** Ekranda 12:00, sahanın yerel saatinde 12:00–12:59 üretimidir. İçeride saatler UTC
+  tutulur; sağlayıcılar UTC (`timezone=GMT` / `timezone=Z`) istenir. Böylece Romanya gibi yaz
+  saati uygulayan sahalarda da saatler kaymaz.
+- **Eğik ışınım:** Kaynak kendi eğik ışınımını veriyorsa (Open-Meteo GTI) doğrudan kullanılır;
+  vermiyorsa (Visual Crossing, MET) GHI'den Erbs/Hay–Davies ile hesaplanır.
+- **Üretim:** Her kaynak için fiziksel (`physical-v1`) ve optimize (Kentpark'ta
+  `v2.1-kentpark-auto`, diğer sahalarda `v2.0-hourly-start`) üretim ayrı hesaplanır.
+- **Modeller:** Her kaynak için kullanılan veri servisi, hava modeli ve ışınım yöntemi kaydedilir.
+- **Puanlama:** Tüm kaynakların ve sayacın verisi olan gündüz saatleri; MAE, RMSE, bias ve başarı yüzdesi.
+
+| Mod | Open-Meteo | Visual Crossing | MET Norway |
+| --- | --- | --- | --- |
+| `live` | Forecast API | Timeline | Locationforecast |
+| `historical_weather` | Archive API | Timeline geçmiş | ECMWF IFS (Open-Meteo) + MET bulut→GHI yöntemi (vekil) |
+| `historical_forecast` (`lead_days` 1–7) | Previous Runs | `forecastBasisDay` (ücretli eklenti) | ECMWF IFS Previous Runs + MET yöntemi (vekil) |
+
+Kayıtlar okunurken güncel sayaç verisiyle yeniden puanlanır: `GET /source-comparisons/{id}`.
+İleri tahmin toplamak için `python -m tools.collect_source_comparisons --sites 12 13 14` komutunu
+6 saatte bir çalıştırın. Sayaç saati saha saatinden farklıysa `sites.meter_timezone`
+alanına yazın (ör. sabit UTC+3 için `Etc/GMT-3`).
