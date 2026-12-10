@@ -8,10 +8,12 @@ from .database import initialize_database
 from .errors import NotFoundError, ConflictError, QuotaError, WeatherError
 from .logging_config import logger
 from .repositories.actuals import ActualRepository
+from .repositories.source_comparisons import SourceComparisonRepository
 from .repositories.forecasts import ForecastRepository
 from .repositories.sites import SiteRepository
-from .routes import sites, forecasts, actuals
+from .routes import sites, forecasts, actuals, source_comparisons
 from .services.comparison import ComparisonService
+from .services.source_comparison_service import SourceComparisonService
 from .services.forecasts import ForecastService
 from .services.weather import WeatherService
 from .settings import Settings
@@ -34,6 +36,8 @@ def create_app(settings=None, *, http_get=None, clock=None):
     app.state.weather = WeatherService(settings, http_get=http_get, clock=clock)
     app.state.forecasts = ForecastService(settings, app.state.weather)
     app.state.comparison = ComparisonService(settings.db_path)
+    app.state.source_comparisons = SourceComparisonService(
+        app.state.weather, app.state.sites, app.state.actuals, SourceComparisonRepository(settings.db_path))
 
     async def domain_error(request: Request, error):
         codes = {NotFoundError: 404, ConflictError: 409, QuotaError: 429,
@@ -61,4 +65,5 @@ def create_app(settings=None, *, http_get=None, clock=None):
     app.include_router(sites.router)
     app.include_router(forecasts.router)
     app.include_router(actuals.router)
+    app.include_router(source_comparisons.router)
     return app
