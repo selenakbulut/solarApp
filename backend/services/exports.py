@@ -31,7 +31,7 @@ def provider_workbook(result, weather):
                            ('error_kwh', 'sapma (kWh)'), ('direction', 'tahmin yönü'),
                            ('gain_kwh', 'mutlak hatada azalma (kWh)')]:
             labels[f'{source}_{key}'] = f'{name} {title}'
-    weather_labels = {'weather_time': 'Saat başlangıcı', 'temperature': 'Sıcaklık (°C)',
+    weather_labels = {'weather_model': 'Hava modeli', 'weather_time': 'Saat başlangıcı', 'temperature': 'Sıcaklık (°C)',
                      'wind_speed': 'Rüzgâr (km/sa)', 'cloud_cover': 'Bulutluluk (%)',
                      'shortwave_radiation': 'Yatay ışınım (W/m²)', 'tilted_radiation': 'Eğimli ışınım (W/m²)',
                      'precipitation_mm': 'Yağış (mm)', 'snowfall': 'Kar yağışı (cm)',
