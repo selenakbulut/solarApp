@@ -99,3 +99,49 @@ CREATE TABLE IF NOT EXISTS met_layer_trials (
     hourly_json TEXT NOT NULL,
     PRIMARY KEY(run_id, version)
 );
+
+-- Kaynak karşılaştırması. hour_start = UTC aralık başlangıcı ('2026-12-01T09:00Z');
+-- ekranda sahanın yerel saatine çevrilir (12:00 = 12:00–12:59).
+CREATE TABLE IF NOT EXISTS source_comparisons (
+    id INTEGER PRIMARY KEY,
+    site_id INTEGER NOT NULL REFERENCES sites(id),
+    mode TEXT NOT NULL CHECK (mode IN ('live', 'historical_weather', 'historical_forecast')),
+    lead_days INTEGER CHECK (lead_days IS NULL OR lead_days BETWEEN 1 AND 7),
+    start_date TEXT NOT NULL,
+    end_date TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    physical_model TEXT NOT NULL,
+    optimized_model TEXT NOT NULL,
+    temperature_coefficient REAL NOT NULL,
+    site_json TEXT NOT NULL,
+    warnings_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS source_comparisons_site ON source_comparisons(site_id, mode);
+CREATE TABLE IF NOT EXISTS source_comparison_sources (
+    comparison_id INTEGER NOT NULL REFERENCES source_comparisons(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    data_api TEXT NOT NULL,
+    weather_model TEXT NOT NULL,
+    irradiance_model TEXT NOT NULL,
+    request_id INTEGER REFERENCES api_requests(id),
+    fetched_at TEXT,
+    issued_at TEXT,
+    PRIMARY KEY(comparison_id, provider)
+);
+CREATE TABLE IF NOT EXISTS source_comparison_hours (
+    comparison_id INTEGER NOT NULL,
+    provider TEXT NOT NULL,
+    hour_start TEXT NOT NULL,
+    ghi REAL NOT NULL CHECK (ghi >= 0),
+    poa REAL NOT NULL CHECK (poa >= 0),
+    poa_source TEXT NOT NULL,
+    temperature REAL NOT NULL,
+    cloud_cover REAL NOT NULL CHECK (cloud_cover BETWEEN 0 AND 100),
+    physical_kwh REAL NOT NULL CHECK (physical_kwh >= 0),
+    optimized_kwh REAL NOT NULL CHECK (optimized_kwh >= 0),
+    clipping_kwh REAL NOT NULL,
+    inputs_json TEXT NOT NULL,
+    PRIMARY KEY(comparison_id, provider, hour_start),
+    FOREIGN KEY(comparison_id, provider)
+        REFERENCES source_comparison_sources(comparison_id, provider) ON DELETE CASCADE
+);
