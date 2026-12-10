@@ -29,8 +29,7 @@ function ForecastForm({ site, onClose, onCreated }) {
     };
     if (!past && form.has('refresh_weather')) body.refresh_weather = true;
     if (source !== 'previous_day1' && compareProviders) body.compare_weather_providers = true;
-
-    if (!past && compareProviders) body.include_met_norway = true;
+    if (compareProviders) body.include_met_norway = true;
 
     for (const key of ['panel_count', 'panel_power_wp', 'ac_power_kw', 'tilt', 'azimuth', 'site_age_years']) body[key] = Number(form.get(key));
     body.temperature_coefficient = Number(form.get('coefficient')) / 100;
@@ -67,11 +66,14 @@ function ForecastForm({ site, onClose, onCreated }) {
               <span>Open-Meteo’dan güncel hava verisi çek</span>
             </label>
         )}
-        {source !== 'previous_day1' && <label className="checkbox-row">
+        <label className="checkbox-row">
           <input type="checkbox" checked={compareProviders} onChange={event => setCompareProviders(event.target.checked)} />
-          <span>{historical ? 'Open‑Meteo ve Visual Crossing ile ayrı arşiv hesabı oluştur' : 'Open‑Meteo, Visual Crossing ve MET Norway ile ayrı tahmin oluştur'}</span>
-        </label>}
+          <span>{historical ? 'Open‑Meteo, Visual Crossing ve MET Norway ile ayrı arşiv hesabı oluştur'
+            : past ? 'Open‑Meteo ve MET Norway ile ayrı hesap oluştur (24 saat önceki tahmin)'
+              : 'Open‑Meteo, Visual Crossing ve MET Norway ile ayrı tahmin oluştur'}</span>
+        </label>
         {historical && compareProviders && <p className="muted">Visual Crossing saatlik arşiv kayıtlarını kotadan düşer. Kota yetmezse Open‑Meteo hesabı kaydedilir.</p>}
+        {past && compareProviders && <p className="muted">MET Norway bu bölge için geçmiş veri sunmadığından, MET’in kullandığı ECMWF IFS modelinin Open‑Meteo arşivi kullanılır (MET vekili). Kullanılan model hava tablosunun son sütununda yazar.</p>}
         <details className="details" open><summary><SlidersHorizontal size={16} />Teknik parametreler<span>Santral değerleriyle dolduruldu</span></summary><div className="form-grid form-grid-3 details-content">
           <Field label="Panel sayısı"><input name="panel_count" type="number" min="1" step="1" defaultValue={site.panel_count || 20} required /></Field>
           <Field label="Panel gücü (Wp)"><input name="panel_power_wp" type="number" min="0.01" step="any" defaultValue={site.panel_power_wp || 500} required /></Field>
