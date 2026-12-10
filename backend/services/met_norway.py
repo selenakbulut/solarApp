@@ -1,10 +1,9 @@
 """Locationforecast instant cloud cover -> hourly Haurwitz/Kasten–Czeplak GHI."""
 from datetime import datetime, timedelta
 from decimal import Decimal, ROUND_DOWN
-import math
 from zoneinfo import ZoneInfo
 
-from .solar import solar_elevation
+from ..sources.met_norway import cloud_ghi
 from .panel_irradiance import estimate_panel_irradiance
 
 URL = 'https://api.met.no/weatherapi/locationforecast/2.0/complete'
@@ -51,14 +50,7 @@ def hourly_weather(payload, site):
         cloud0, cloud1 = a['cloud_area_fraction'], b['cloud_area_fraction']
         if not (0 <= cloud0 <= 100 and 0 <= cloud1 <= 100):
             raise ValueError('Geçersiz MET Norway bulutluluğu.')
-        ghi = 0.0
-        for minute in range(60):
-            fraction = (minute + 0.5) / 60
-            height = solar_elevation(start + fraction * HOUR, site['latitude'], site['longitude'])
-            mu = math.sin(math.radians(height))
-            if mu > 0:
-                cloud = (cloud0 + fraction * (cloud1 - cloud0)) / 100
-                ghi += 1098 * mu * math.exp(-0.059 / mu) * (1 - 0.75 * cloud ** 3.4) / 60
+        ghi = cloud_ghi(start, cloud0, cloud1, site['latitude'], site['longitude'])
         def average(field):
             if a.get(field) is None or b.get(field) is None:
                 return None
