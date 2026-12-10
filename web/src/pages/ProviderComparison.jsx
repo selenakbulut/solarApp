@@ -36,11 +36,11 @@ function SavedWeather({ runId, revision, day }) {
   return <Panel title="Saatlik hava verileri" description={`Saha koordinatları: ${weather.data.latitude}°, ${weather.data.longitude}°`}>
     <div className="stack">{sources.filter(({ id }) => weather.data.providers[id]).map(({ id, label }) => {
       const snapshot = weather.data.providers[id];
-      const columns = id === 'met_norway' ? [...weatherColumns,
+      const columns = [...weatherColumns, ...(id === 'met_norway' ? [
         { key: 'cloud_low', label: 'Alçak bulut (%)' },
         { key: 'cloud_medium', label: 'Orta bulut (%)' },
         { key: 'cloud_high', label: 'Yüksek bulut (%)' },
-      ] : weatherColumns;
+      ] : []), { key: 'weather_model', label: 'Hava modeli', render: value => value || '—' }];
       const rows = snapshot.hourly.filter(row => !day || row.weather_time.startsWith(day)).map(({ weather_time, ...hour }) => ({ ...hour, forecast_time: weather_time }));
       return <section className="stack" key={id}>
         <h3>{label}</h3>
