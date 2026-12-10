@@ -39,7 +39,9 @@ def initialize_legacy_schema(db_path):
         "site_age_years": "REAL",
         "elevation": "REAL",
         "timezone": "TEXT",
-        "mounting_type": "TEXT"
+        "mounting_type": "TEXT",
+        # Sayaç saati: ör. 'Etc/GMT-3' (sabit UTC+3) veya 'Europe/Bucharest'. Boşsa saha saati.
+        "meter_timezone": "TEXT"
     }
     
     for column_name, column_type in new_columns.items():
