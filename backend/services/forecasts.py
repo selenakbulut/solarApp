@@ -95,7 +95,7 @@ class ForecastService:
                 raise ValueError("Seçilen tarihte henüz başlamamış saatlik aralık kalmadı.")
         losses = self.sites.losses(site['id'])
         compare_providers = request.compare_weather_providers
-        refresh_weather = request.refresh_weather or compare_providers
+        refresh_weather = request.refresh_weather or compare_providers or request.include_met_norway
         try:
             weather, cache_source = self.weather.ensure_hours(
                 site, request.source, weather_hours, refresh_weather=refresh_weather,
@@ -135,7 +135,11 @@ class ForecastService:
         warnings = [provider_warning] if provider_warning else []
         if request.include_met_norway:
             try:
-                met = self.weather.capture_met_norway(site)
+                if request.source == 'forecast':
+                    met = self.weather.capture_met_norway(site)
+                else:
+                    # MET bu bölge için geçmiş veri sunmaz; aynı modelin (ECMWF IFS) arşivi kullanılır.
+                    met = self.weather.capture_met_history(site, weather_hours, kind=request.source)
                 requested = set(expected)
                 available = sum(row['weather_time'] in requested for row in met['hourly'])
                 if available < len(expected):
