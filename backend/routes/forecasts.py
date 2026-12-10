@@ -10,6 +10,7 @@ from ..services.kentpark_candidate import candidate_preview
 from ..services.met_layer_trial import layer_test
 from ..services.model_test import preview_model
 from ..services.provider_comparison import compare_historical_production, compare_saved_models
+from ..services.weather_models import weather_model_for_source
 
 router = APIRouter(tags=['Tahminler'])
 PositiveId = Annotated[int, Path(gt=0)]
@@ -76,10 +77,13 @@ def forecast_weather_sources(run_id: PositiveId, request: Request):
             'precipitation_mm', 'snowfall', 'snow_depth', 'rain', 'dew_point_2m')
     providers = {}
     for snapshot in snapshots:
+        model = weather_model_for_source(snapshot['provider'], forecast['metadata'].get('source'))
         hours = [{'weather_time': row['weather_time'], **{key: row.get(key) for key in keys},
-                  **{key: row[key] for key in ('cloud_low', 'cloud_medium', 'cloud_high', 'updated_at') if key in row}}
+                  **{key: row[key] for key in ('cloud_low', 'cloud_medium', 'cloud_high', 'updated_at') if key in row},
+                  'weather_model': row.get('weather_model') or model}
                  for row in snapshot['hourly'] if row['weather_time'] in saved_hours]
-        providers[snapshot['provider']] = {**snapshot, 'hourly': start_rows(hours, key='weather_time')}
+        providers[snapshot['provider']] = {**snapshot, 'weather_model': model,
+                                           'hourly': start_rows(hours, key='weather_time')}
     return {
         'run_id': run_id, 'timestamp_semantics': 'interval_start',
         'timezone': forecast['metadata']['timezone'],
