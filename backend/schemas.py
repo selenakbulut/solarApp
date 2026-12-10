@@ -76,8 +76,6 @@ class ForecastCreate(InputModel):
 
     @model_validator(mode="after")
     def valid_dates(self):
-        if self.include_met_norway and (self.source != "forecast" or not self.compare_weather_providers):
-            raise ValueError("MET Norway için ileri tahmin ve kaynak karşılaştırması seçilmeli.")
         if self.source == "previous_day1" and self.compare_weather_providers:
             raise ValueError("24 saat öncesi hava tahmini Open-Meteo Previous Runs üzerinden alınır.")
         if self.refresh_weather and self.source != "forecast":
@@ -101,3 +99,34 @@ class ActualRow(InputModel):
 class ActualImport(InputModel):
     timestamp_label: Literal["end", "start"] = "start"
     rows: list[ActualRow] = Field(min_length=1, max_length=50000)
+
+
+COMPARISON_PROVIDERS = ("open_meteo", "visual_crossing", "met_norway")
+
+
+class SourceComparisonCreate(InputModel):
+    """Üç kaynağın aynı zincirle karşılaştırılması (saatler UTC aralık başlangıcı)."""
+    site_id: int = Field(gt=0)
+    mode: Literal["live", "historical_weather", "historical_forecast"] = "live"
+    providers: list[Literal["open_meteo", "visual_crossing", "met_norway"]] = Field(
+        default_factory=lambda: list(COMPARISON_PROVIDERS), min_length=2, max_length=3)
+    start_date: date | None = None
+    end_date: date | None = None
+    lead_days: int | None = Field(default=None, ge=1, le=7)
+    temperature_coefficient: FiniteFloat = Field(default=-0.004, ge=-0.02, le=0)
+
+    @model_validator(mode="after")
+    def valid_request(self):
+        if len(set(self.providers)) != len(self.providers):
+            raise ValueError("Aynı kaynak iki kez seçilemez.")
+        if self.mode == "historical_forecast" and self.lead_days is None:
+            raise ValueError("Geçmiş tahmin için öncelik süresi (lead_days) seçilmeli.")
+        if self.mode != "historical_forecast" and self.lead_days is not None:
+            raise ValueError("Öncelik süresi yalnızca geçmiş tahminde kullanılır.")
+        if self.mode != "live" and (self.start_date is None or self.end_date is None):
+            raise ValueError("Geçmiş modlarda başlangıç ve bitiş tarihi seçilmeli.")
+        if (self.start_date is None) != (self.end_date is None):
+            raise ValueError("Başlangıç ve bitiş tarihlerini birlikte seçin.")
+        if self.start_date and not 0 <= (self.end_date - self.start_date).days < 31:
+            raise ValueError("Tarih aralığı 1–31 gün olmalı.")
+        return self
