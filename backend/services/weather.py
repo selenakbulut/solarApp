@@ -10,6 +10,10 @@ import requests
 from ..errors import WeatherError
 from ..repositories.weather import WeatherRepository
 from . import met_norway
+from ..sources import met_norway as met_source
+from ..time_axis import hour_start_to_legacy_end_label, legacy_end_label_to_hour_start
+from .panel_irradiance import estimate_panel_irradiance
+from .weather_models import weather_model
 from .visual_crossing import (
     IRRADIANCE_MODEL,
     estimate_visual_crossing_tilted_radiation,
@@ -113,51 +117,104 @@ class WeatherService:
             'hourly': estimate_visual_crossing_tilted_radiation(hours, site),
         }
 
-    def capture_met_norway(self, site):
+    def fetch_met_payload(self, site, parse):
+        """MET Locationforecast yanıtını Expires / If-Modified-Since kurallarına uyarak alır.
+
+        parse(payload) yanıtı doğrular ve dönüştürür; dönüş: (parse sonucu, request_id, fetched_at).
+        """
         params = met_norway.request_params(site)
         key = json.dumps(params, sort_keys=True)
         with self.lock:
             now = self.clock()
             cached = self.repo.cached_met_response(key)
             if cached and now < datetime.fromisoformat(cached['refresh_after']):
-                payload = json.loads(cached['payload_json'])
-                request_id, fetched = cached['request_id'], cached['fetched_at']
-            else:
-                headers = {'User-Agent': 'solarApp/1.0 (https://github.com/selenakbulut/solarApp)'}
-                if cached and cached['last_modified']:
-                    headers['If-Modified-Since'] = cached['last_modified']
-                request_id = self.repo.reserve_request(met_norway.URL, now, self.settings.daily_api_limit,
-                                                       provider='met_norway')
-                audit_id = request_id
-                raw, status, success = None, None, False
                 try:
-                    response = self.http_get(met_norway.URL, params=params, headers=headers,
-                                             timeout=self.settings.request_timeout)
-                    status = response.status_code
-                    response.raise_for_status()
-                    if status == 304 and cached:
-                        payload = json.loads(cached['payload_json'])
-                        request_id, fetched = cached['request_id'], cached['fetched_at']
-                    else:
-                        raw = payload = response.json()
-                        fetched = now.isoformat()
-                    hours = met_norway.hourly_weather(payload, site)
-                    if not hours:
-                        raise ValueError('Saatlik MET Norway verisi yok.')
-                    refresh = now + timedelta(hours=3)
-                    if response.headers.get('Expires'):
-                        refresh = max(refresh, parsedate_to_datetime(response.headers['Expires']))
-                    success = True
-                except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+                    result = parse(json.loads(cached['payload_json']))
+                except (ValueError, KeyError, TypeError) as exc:
                     raise WeatherError(f'MET Norway verisi alınamadı: {exc}') from exc
-                finally:
-                    self.repo.finish_request(audit_id, met_norway.URL, params, raw, now, status, success)
-                self.repo.cache_met_response(key, request_id, refresh.isoformat(),
-                                             response.headers.get('Last-Modified', headers.get('If-Modified-Since')))
-                return dict(provider='met_norway', request_id=request_id, fetched_at=fetched,
-                            irradiance_model=met_norway.MODEL, hourly=hours)
+                return result, cached['request_id'], cached['fetched_at']
+            headers = {'User-Agent': 'solarApp/1.0 (https://github.com/selenakbulut/solarApp)'}
+            if cached and cached['last_modified']:
+                headers['If-Modified-Since'] = cached['last_modified']
+            request_id = self.repo.reserve_request(met_norway.URL, now, self.settings.daily_api_limit,
+                                                   provider='met_norway')
+            audit_id = request_id
+            raw, status, success = None, None, False
+            try:
+                response = self.http_get(met_norway.URL, params=params, headers=headers,
+                                         timeout=self.settings.request_timeout)
+                status = response.status_code
+                response.raise_for_status()
+                if status == 304 and cached:
+                    payload = json.loads(cached['payload_json'])
+                    request_id, fetched = cached['request_id'], cached['fetched_at']
+                else:
+                    raw = payload = response.json()
+                    fetched = now.isoformat()
+                result = parse(payload)
+                refresh = now + timedelta(hours=3)
+                if response.headers.get('Expires'):
+                    refresh = max(refresh, parsedate_to_datetime(response.headers['Expires']))
+                success = True
+            except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+                raise WeatherError(f'MET Norway verisi alınamadı: {exc}') from exc
+            finally:
+                self.repo.finish_request(audit_id, met_norway.URL, params, raw, now, status, success)
+            self.repo.cache_met_response(key, request_id, refresh.isoformat(),
+                                         response.headers.get('Last-Modified', headers.get('If-Modified-Since')))
+            return result, request_id, fetched
+
+    def fetch_ecmwf_proxy(self, site, hours, mode, lead_days=None):
+        """MET Norway'in geçmişi yerine aynı modelin (ECMWF IFS) Open-Meteo arşivi.
+
+        hours: UTC aralık başlangıçları. Dönüş: (ortak biçim satırları, request_id, model).
+        """
+        errors = []
+        for model in met_source.ECMWF_MODELS:
+            url, params, suffix = met_source.build_proxy_request(site, hours, mode, lead_days=lead_days,
+                                                                 model=model)
+            try:
+                rows, request_id = self.request_json(
+                    url, params, lambda payload: met_source.normalize_proxy(payload, site, hours, suffix))
+            except WeatherError as error:
+                errors.append(f'{model}: {error}')
+                continue
+            if rows:
+                return rows, request_id, model
+            errors.append(f'{model}: istenen saatler için veri yok')
+        raise WeatherError('MET Norway vekili (ECMWF IFS) alınamadı. ' + ' | '.join(errors))
+
+    def capture_met_history(self, site, labels, *, kind):
+        """Eski tahmin akışı için: yerel aralık SONU etiketleriyle MET vekili snapshot'ı."""
+        mode, lead_days = {'historical': ('historical_weather', None),
+                           'previous_day1': ('historical_forecast', 1)}[kind]
+        zone = site['timezone']
+        hours = [legacy_end_label_to_hour_start(label, zone) for label in labels]
+        rows, request_id, model = self.fetch_ecmwf_proxy(site, hours, mode, lead_days)
+        label = weather_model('met_norway', mode, lead_days, model)
+        legacy = [{
+            'weather_time': hour_start_to_legacy_end_label(row['hour_start'], zone),
+            'temperature': row['temperature'], 'cloud_cover': row['cloud_cover'],
+            'shortwave_radiation': row['ghi'], 'wind_speed': row.get('wind_speed'),
+            'precipitation_mm': row.get('precipitation_mm'), 'dew_point_2m': row.get('dew_point'),
+            'cloud_low': row.get('cloud_low'), 'cloud_medium': row.get('cloud_mid'),
+            'cloud_high': row.get('cloud_high'), 'weather_symbol': None, 'precipitation_type': None,
+            'updated_at': None, 'weather_model': label,
+        } for row in rows]
+        return dict(provider='met_norway', request_id=request_id, fetched_at=self.clock().isoformat(),
+                    irradiance_model=met_norway.MODEL, weather_model=label,
+                    hourly=estimate_panel_irradiance(legacy, site))
+
+    def capture_met_norway(self, site):
+        def parse(payload):
+            hours = met_norway.hourly_weather(payload, site)
+            if not hours:
+                raise ValueError('Saatlik MET Norway verisi yok.')
+            return hours
+
+        hours, request_id, fetched = self.fetch_met_payload(site, parse)
         return dict(provider='met_norway', request_id=request_id, fetched_at=fetched,
-                    irradiance_model=met_norway.MODEL, hourly=met_norway.hourly_weather(payload, site))
+                    irradiance_model=met_norway.MODEL, hourly=hours)
 
     def geocode(self, name):
         query = name.strip().casefold()
