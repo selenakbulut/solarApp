@@ -4,23 +4,45 @@ from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 
+# Sağlayıcıların ücretsiz kullanım sınırları (Aralık 2026):
+# - Open-Meteo: günde 10.000, saatte 5.000, dakikada 600 istek (ticari olmayan kullanım).
+# - Visual Crossing: 24 saatte 1.000 kayıt. 15 günlük ileri tahmin 1 kayıt,
+#   geçmiş hava her saatlik satır için 1 kayıt sayılır.
+# - MET Norway: sabit bir günlük sınır yok; Expires başlığına ve aynı isteği
+#   İskandinavya dışında 3 saatten sık tekrarlamama kuralına uyulur (önbellek).
+OPEN_METEO_FREE_DAILY_LIMIT = 10_000
+
+
+def _env_int(name, default, *, maximum=None):
+    value = int(os.getenv(name, str(default)))
+    if value < 0:
+        raise ValueError(f"{name} negatif olamaz.")
+    if maximum is not None and value > maximum:
+        raise ValueError(f"{name} en fazla {maximum} olabilir (sağlayıcının ücretsiz sınırı).")
+    return value
+
 
 @dataclass(frozen=True)
 class Settings:
     db_path: Path = PROJECT_DIR / "solar.db"
-    daily_api_limit: int = 50
+    daily_api_limit: int = 5000                    # Open-Meteo istek / gün
     request_timeout: float = 20
-    visual_crossing_daily_api_limit: int = 50
+    visual_crossing_daily_api_limit: int = 1000    # Visual Crossing istek / gün
+    met_norway_daily_api_limit: int = 500          # MET Norway gerçek istek / gün (önbellek hariç)
+    visual_crossing_record_budget: int = 1000      # Visual Crossing kayıt / son 24 saat
 
     @classmethod
     def from_environment(cls):
         path = Path(os.getenv("SOLAR_DB_PATH", str(PROJECT_DIR / "solar.db")))
         if not path.is_absolute():
             path = PROJECT_DIR / path
-        limit = int(os.getenv("SOLAR_DAILY_API_LIMIT", "50"))
-        if limit < 0:
-            raise ValueError("SOLAR_DAILY_API_LIMIT negatif olamaz.")
-        visual_limit = int(os.getenv("SOLAR_VISUAL_CROSSING_DAILY_API_LIMIT", "50"))
-        if visual_limit < 0:
-            raise ValueError("SOLAR_VISUAL_CROSSING_DAILY_API_LIMIT negatif olamaz.")
-        return cls(path.resolve(), limit, visual_crossing_daily_api_limit=visual_limit)
+        return cls(
+            path.resolve(),
+            _env_int("SOLAR_DAILY_API_LIMIT", cls.daily_api_limit, maximum=OPEN_METEO_FREE_DAILY_LIMIT),
+            visual_crossing_daily_api_limit=_env_int(
+                "SOLAR_VISUAL_CROSSING_DAILY_API_LIMIT", cls.visual_crossing_daily_api_limit),
+            met_norway_daily_api_limit=_env_int(
+                "SOLAR_MET_NORWAY_DAILY_API_LIMIT", cls.met_norway_daily_api_limit),
+            visual_crossing_record_budget=_env_int(
+                "SOLAR_VISUAL_CROSSING_RECORD_BUDGET", cls.visual_crossing_record_budget),
+        )
