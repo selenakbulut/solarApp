@@ -20,7 +20,7 @@ from backend.time_axis import HOUR
 
 LAT, LON = 40.862088, 33.094728
 NOW = datetime(2026, 12, 10, 8, 0, tzinfo=timezone.utc)
-SCALE = {'visual_crossing': 0.6}       # testler VC verisini değiştirmek için kullanır
+SCALE = {'visual_crossing': 0.6, 'open_meteo': 0.8}   # testler veriyi değiştirmek için kullanır
 
 
 def clear_end(label_utc, scale):
@@ -43,7 +43,7 @@ def open_meteo_payload(params):
     for name in names:
         base = name.split('_previous_day')[0]
         if base in ('shortwave_radiation', 'global_tilted_irradiance'):
-            hourly[name] = [clear_end(label, 0.8) for label in labels]
+            hourly[name] = [clear_end(label, SCALE['open_meteo']) for label in labels]
         elif base.startswith('cloud_cover'):
             hourly[name] = [0.0 for _ in labels]
         elif base == 'temperature_2m':
