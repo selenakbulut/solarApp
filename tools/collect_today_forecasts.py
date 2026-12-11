@@ -10,6 +10,9 @@ yazılır.
 Backend açıkken ayrı bir terminalde çalıştırın (bilgisayar uyku moduna geçmemeli):
     .venv\\Scripts\\python.exe -m tools.collect_today_forecasts --sites 18 19 20
 
+Çalışırken CSV dosyasını Excel'de açmak yerine bir kopyasını açın; Excel dosyayı
+kilitler. Kilitliyse script durmaz, satırları bekletip dosya kapanınca yazar.
+
 Seçenekler:
     --interval 15     kontrol aralığı (dakika)
     --until 18:00     bu saatte (TSİ) durur
@@ -65,14 +68,25 @@ def met_update(base_url, run_id):
         return ''
 
 
+PENDING_ROWS = []
+
+
 def write_row(path, row):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new_file = not path.exists()
-    with path.open('a', newline='', encoding='utf-8-sig') as handle:
-        writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS, delimiter=';')
-        if new_file:
-            writer.writeheader()
-        writer.writerow(row)
+    """Satırı CSV'ye ekler. Dosya kilitliyse (ör. Excel'de açık) satırları bekletir;
+    dosya kapanınca bir sonraki kontrolde hepsini sırayla yazar. Script durmaz."""
+    PENDING_ROWS.append(row)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        new_file = not path.exists()
+        with path.open('a', newline='', encoding='utf-8-sig') as handle:
+            writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS, delimiter=';')
+            if new_file:
+                writer.writeheader()
+            writer.writerows(PENDING_ROWS)
+        PENDING_ROWS.clear()
+    except OSError as error:
+        print(f'  ! CSV yazılamadı ({error.__class__.__name__}); dosya Excel\'de açık olabilir. '
+              f'{len(PENDING_ROWS)} satır bekletiliyor, dosya kapanınca yazılacak.', flush=True)
 
 
 def check_site(args, site_id, today, log_path):
@@ -105,6 +119,8 @@ def check_site(args, site_id, today, log_path):
             keep_going = False
     except (URLError, OSError, ValueError, KeyError) as error:
         row.update(sonuc='hata', uyarilar=f'Backend\'e ulaşılamadı: {error}')
+    except Exception as error:  # noqa: BLE001 - tek bir hata tüm günlük toplamayı durdurmamalı
+        row.update(sonuc='hata', uyarilar=f'Beklenmeyen hata: {error!r}')
     write_row(log_path, row)
     record = (f"#{row['kayit_id']}" if row['kayit_id']
               else f"(önceki #{row['onceki_kayit_id']})" if row['onceki_kayit_id'] else '')
@@ -148,6 +164,11 @@ def main():
             print('Bugün için hesaplanacak saat kalmadı.', flush=True)
     except KeyboardInterrupt:
         print('\nDurduruldu (Ctrl+C).', flush=True)
+    finally:
+        if PENDING_ROWS:
+            write_row(log_path, PENDING_ROWS.pop())
+            if PENDING_ROWS:
+                print(f'  ! {len(PENDING_ROWS)} satır CSV\'ye yazılamadı.', flush=True)
 
 
 if __name__ == '__main__':
