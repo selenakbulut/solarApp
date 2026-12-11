@@ -145,8 +145,9 @@ Backend açıkken ayrı bir terminalde:
 .\.venv\Scripts\python.exe -m tools.collect_today_forecasts --sites 18 19 20
 ```
 
-Script 15 dakikada bir (:01, :16, :31, :46) üç kaynaktan bugünün kalan saatlerini çeker.
-`only_if_changed` sayesinde üç kaynaktan en az birinin verisi değiştiyse yeni karşılaştırma
-kaydedilir, değişmediyse kayıt oluşmaz. Her kontrol `logs/kaynak_kontrol_<tarih>.csv`
+Script 15 dakikada bir (:00, :15, :30, :45) üç kaynaktan bugünün kalan saatlerini çeker.
+`only_if_changed` sayesinde üç kaynaktan en az birinin verisi değiştiyse yeni tahmin kaydedilir
+(üç kaynağın en son verisiyle; Üretim tahmini ve Kaynak karşılaştırması ekranlarında görünür),
+değişmediyse kayıt oluşmaz ve ekrandaki son tahmin güncel kalır. Her kontrol `logs/kaynak_kontrol_<tarih>.csv`
 dosyasına yazılır. Varsayılan durma saati 18:00 (TSİ); `--until`, `--interval` ve
 deneme için `--once` / `--dry-run` seçenekleri vardır.
