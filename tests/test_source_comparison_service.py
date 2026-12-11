@@ -135,7 +135,7 @@ def test_live_comparison_is_saved_and_scored_later(service):
     assert first['forecast_time'] == '2026-12-10T12:00' and first['utc_offset'] == '+03:00'
     assert list(first)[-3:] == ['open_meteo_weather_model', 'visual_crossing_weather_model',
                                 'met_norway_weather_model']                  # model sütunları en sonda
-    assert 'best_match' in first['open_meteo_weather_model']
+    assert 'icon_seamless' in first['open_meteo_weather_model']
     assert all(call[1].get('timezone') in ('GMT', 'Z') for call in service.calls if 'met.no' not in call[0])
 
     # Sayaç sonradan gelir: dosyada 12:00 = 12:00–12:59 (içe aktarma bunu 13:00 bitiş olarak yazar).

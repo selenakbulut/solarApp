@@ -1,9 +1,9 @@
 """Her kaynağın çekilen hava verisinde kullandığı model (tablolarda son sütun).
 
 Not:
-- Open-Meteo best_match, konuma göre modeli kendisi seçer ve seçtiği modeli yanıtta
-  bildirmez. Kesin bir ad için backend/sources/open_meteo.py içinde MODEL sabitine
-  açık bir model yazılabilir (ör. 'icon_seamless', 'ecmwf_ifs').
+- Open-Meteo modeli sabittir (varsayılan icon_seamless, .env: SOLAR_OPEN_METEO_MODEL).
+  best_match seçilirse model adı yanıtta bildirilmez. Geçmiş hava arşivinde ICON yoktur;
+  orada Open-Meteo'nun kendi seçimi (reanaliz / analiz) kullanılır.
 - Visual Crossing varsayılan tahmini birden çok modeli birleştirir.
 - MET Norway İskandinavya dışında ECMWF IFS HRES kullanır; geçmiş modlarda aynı
   modelin Open-Meteo arşivi MET vekili olarak kullanılır.
@@ -16,17 +16,22 @@ LEGACY_SOURCES = {'forecast': ('live', None), 'historical': ('historical_weather
                   'previous_day1': ('historical_forecast', 1), 'legacy': ('live', None)}
 
 
-def open_meteo_model_name():
-    if open_meteo.MODEL:
-        return f'Open-Meteo {open_meteo.MODEL}'
+MODEL_NAMES = {'icon_seamless': 'DWD ICON (ICON-EU 5 gün, sonra ICON global)',
+               'icon_eu': 'DWD ICON-EU', 'icon_global': 'DWD ICON global'}
+
+
+def open_meteo_model_name(model=None):
+    model = model or open_meteo.configured_model()
+    if model:
+        return f'Open-Meteo {model} · {MODEL_NAMES[model]}' if model in MODEL_NAMES else f'Open-Meteo {model}'
     return 'Open-Meteo best_match (model otomatik seçilir, adı yanıtta bildirilmez)'
 
 
 def weather_model(provider, mode, lead_days=None, model=None):
     if provider == 'open_meteo':
-        name = open_meteo_model_name()
         if mode == 'historical_weather':
-            return f'{name} · geçmiş hava arşivi (reanaliz / analiz)'
+            return 'Open-Meteo geçmiş hava arşivi (best_match, reanaliz / analiz)'
+        name = open_meteo_model_name(model)
         if mode == 'historical_forecast':
             return f'{name} · {lead_days} gün önceki tahmin (Previous Runs)'
         return name

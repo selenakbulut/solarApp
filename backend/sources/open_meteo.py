@@ -9,6 +9,8 @@ Saat anlamı (Open-Meteo dokümantasyonu):
 '12:00' etiketli ışınım [11:00, 12:00) aralığına, yani hour_start='11:00Z'ye yazılır.
 Anlık değişkenler için aralığın iki ucundaki değerlerin ortalaması alınır.
 """
+import os
+
 from ..time_axis import HOUR, format_utc, parse_naive_utc, parse_utc, utc_date_span
 from .common import check_row, mean_or_none, number_or_none
 
@@ -16,9 +18,18 @@ PROVIDER = 'open_meteo'
 FORECAST_URL = 'https://api.open-meteo.com/v1/forecast'
 ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive'
 PREVIOUS_RUNS_URL = 'https://previous-runs-api.open-meteo.com/v1/forecast'
-# None = Open-Meteo varsayılanı (best_match). Sabit bir model için ör. 'icon_seamless' yazılabilir.
-MODEL = None
-MODEL_LABEL = 'best_match (Open-Meteo konuma göre en uygun yüksek çözünürlüklü modeli seçer)'
+# Sabit model. Romanya sahalarında (18-20) best_match ile icon_seamless saatlik değerleri birebir
+# aynı çıktı (11.12.2026 testi); sabitleyince model adı kesinleşir ve Open-Meteo best_match
+# bileşimini değiştirse bile karşılaştırmalar aynı modelle yapılır.
+# .env: SOLAR_OPEN_METEO_MODEL=icon_seamless (best_match yazılırsa Open-Meteo kendisi seçer).
+MODEL = 'icon_seamless'
+# Arşiv (Historical Weather API) ICON sunmaz; orada Open-Meteo'nun kendi seçimi kullanılır.
+MODEL_MODES = ('live', 'historical_forecast')
+
+
+def configured_model():
+    value = os.getenv('SOLAR_OPEN_METEO_MODEL', MODEL).strip()
+    return None if value in ('', 'best_match') else value
 
 INTERVAL_FIELDS = {          # etiket = aralık SONU
     'ghi': 'shortwave_radiation',
@@ -36,7 +47,7 @@ INSTANT_FIELDS = {           # etiket = o an
 REQUIRED_SERIES = ('shortwave_radiation', 'temperature_2m', 'cloud_cover', 'wind_speed_10m')
 
 
-def build_request(site, hours, mode, *, lead_days=None, model=MODEL):
+def build_request(site, hours, mode, *, lead_days=None, model=None):
     """hours: istenen UTC aralık başlangıçları. Dönüş: (url, params, suffix)."""
     first, last = utc_date_span(hours)
     if mode == 'live':
@@ -57,7 +68,8 @@ def build_request(site, hours, mode, *, lead_days=None, model=MODEL):
         'timezone': 'GMT', 'wind_speed_unit': 'kmh', 'precipitation_unit': 'mm',
         'start_date': first.isoformat(), 'end_date': last.isoformat(),
     }
-    if model:
+    model = model or configured_model()
+    if model and mode in MODEL_MODES:
         params['models'] = model
     return url, params, suffix
 

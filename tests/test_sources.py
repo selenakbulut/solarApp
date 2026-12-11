@@ -104,3 +104,15 @@ def test_met_proxy_matches_live_construction():
     live, _ = met_norway.normalize_live(met_payload(), SITE, HOURS)
     assert [row['ghi'] for row in proxy] == pytest.approx([row['ghi'] for row in live])
     assert proxy[0]['precipitation_mm'] == 0.0        # 10:00 etiketi = [09:00, 10:00)
+
+
+def test_open_meteo_model_is_fixed_except_archive(monkeypatch):
+    monkeypatch.delenv('SOLAR_OPEN_METEO_MODEL', raising=False)
+    hours = ['2026-12-10T09:00Z']
+    _, live, _ = open_meteo.build_request(SITE, hours, 'live')
+    _, previous, _ = open_meteo.build_request(SITE, hours, 'historical_forecast', lead_days=1)
+    _, archive, _ = open_meteo.build_request(SITE, hours, 'historical_weather')
+    assert live['models'] == previous['models'] == 'icon_seamless'
+    assert 'models' not in archive
+    monkeypatch.setenv('SOLAR_OPEN_METEO_MODEL', 'best_match')
+    assert 'models' not in open_meteo.build_request(SITE, hours, 'live')[1]

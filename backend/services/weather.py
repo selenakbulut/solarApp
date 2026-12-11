@@ -11,6 +11,7 @@ from ..errors import WeatherError
 from ..repositories.weather import WeatherRepository
 from . import met_norway
 from ..sources import met_norway as met_source
+from ..sources import open_meteo as open_meteo_source
 from ..time_axis import hour_start_to_legacy_end_label, legacy_end_label_to_hour_start
 from .panel_irradiance import estimate_panel_irradiance
 from .weather_models import weather_model
@@ -262,6 +263,9 @@ class WeatherService:
                     'azimuth': site['azimuth'], 'timezone': site['timezone'],
                     'start_date': first_day, 'end_date': last_day,
                 }
+                model = open_meteo_source.configured_model()
+                if model and kind != 'historical':  # arşivde ICON yok
+                    params['models'] = model
                 payload, request_id = self.request_json(
                     url,
                     params, lambda payload: _validate_requested_weather(
