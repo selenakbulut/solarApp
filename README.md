@@ -175,3 +175,16 @@ Her kontrol `logs/tahmin_kontrol_<günler>.csv` dosyasına yazılır. Varsayıla
 gününün 18:00'idir (TSİ); `--until 21:00` ya da `--until "2026-12-12 09:00"` ile değiştirilir.
 `--interval`, deneme için `--once` / `--dry-run` seçenekleri vardır. Eski komut
 `tools.collect_today_forecasts` bugün için aynı şekilde çalışmaya devam eder.
+
+### Çeyrek saatlik (15 dk) üretim tahmini
+
+```powershell
+.\.venv\Scripts\python.exe -m tools.forecast_15min --sites 18 19 20 --start yarin --end 2026-12-14 --until "2026-12-14 09:00"
+```
+
+Backend gerektirmez. 15 dakikada bir Open-Meteo `minutely_15` verisini (ücretli anahtarla) çeker ve
+seçilen günlerin her çeyrek saati için üretim tahmini hesaplar; bir saatin 4 çeyreğinin toplamı o saatin
+üretimidir. Veri değiştiyse bütün çeyrekler `logs/ceyrek_tahmin_<günler>.csv` dosyasına yazılır, her
+kontrol `logs/ceyrek_kontrol_<günler>.csv` dosyasına. Yalnızca Open-Meteo kullanılır (Visual Crossing'in
+15 dakikalık verisi ücretsiz planda yok, MET Norway saatlik). Romanya'da 15 dakikalık ışınım ICON-EU'nun
+saatlik verisinden ara değerlenir.
