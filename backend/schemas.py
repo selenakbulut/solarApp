@@ -70,6 +70,9 @@ class ForecastCreate(InputModel):
     refresh_weather: bool = False
     compare_weather_providers: bool = False
     include_met_norway: bool = False
+    # True: hava verisi aynı türdeki son tahminle aynıysa yeni kayıt oluşturulmaz,
+    # son tahmin döndürülür (unchanged=True).
+    only_if_changed: bool = False
     forecast_days: int = Field(default=3, ge=1, le=7)
     start_date: date | None = None
     end_date: date | None = None
