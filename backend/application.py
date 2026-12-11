@@ -58,9 +58,21 @@ def create_app(settings=None, *, http_get=None, clock=None):
 
     @app.get('/api-usage', tags=['Durum'])
     def api_usage():
-        return {'daily_request_count': app.state.weather.repo.daily_usage(app.state.weather.clock()),
+        repo, now = app.state.weather.repo, app.state.weather.clock()
+        return {'daily_request_count': repo.daily_usage(now),
                 'daily_limit': settings.daily_api_limit,
-                'counter_scope': 'Open-Meteo denemeleri; yerel API okumaları dahil değil.'}
+                'counter_scope': 'Open-Meteo denemeleri; yerel API okumaları dahil değil.',
+                'providers': {
+                    'open_meteo': {'requests': repo.daily_usage(now), 'limit': settings.daily_api_limit},
+                    'visual_crossing': {
+                        'requests': repo.daily_usage(now, provider='visual_crossing'),
+                        'limit': settings.visual_crossing_daily_api_limit,
+                        'records_24h': repo.record_usage(now),
+                        'record_budget': settings.visual_crossing_record_budget,
+                    },
+                    'met_norway': {'requests': repo.daily_usage(now, provider='met_norway'),
+                                   'limit': settings.met_norway_daily_api_limit},
+                }}
 
     app.include_router(sites.router)
     app.include_router(forecasts.router)
