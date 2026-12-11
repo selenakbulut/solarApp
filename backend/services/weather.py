@@ -78,6 +78,7 @@ class WeatherService:
         limit = self.settings.visual_crossing_daily_api_limit if visual_crossing else self.settings.daily_api_limit
         request_id = self.repo.reserve_request(
             url, now, limit, provider=provider, estimated_records=estimated_records,
+            record_budget=self.settings.visual_crossing_record_budget,
         )
         payload, status, success = None, None, False
         try:
@@ -136,7 +137,7 @@ class WeatherService:
             headers = {'User-Agent': 'solarApp/1.0 (https://github.com/selenakbulut/solarApp)'}
             if cached and cached['last_modified']:
                 headers['If-Modified-Since'] = cached['last_modified']
-            request_id = self.repo.reserve_request(met_norway.URL, now, self.settings.daily_api_limit,
+            request_id = self.repo.reserve_request(met_norway.URL, now, self.settings.met_norway_daily_api_limit,
                                                    provider='met_norway')
             audit_id = request_id
             raw, status, success = None, None, False
