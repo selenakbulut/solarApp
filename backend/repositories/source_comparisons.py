@@ -65,6 +65,15 @@ class SourceComparisonRepository:
         result['rows_by_provider'] = rows_by_provider
         return result
 
+    def latest_id(self, site_id, mode, lead_days=None):
+        with transaction(self.db_path) as db:
+            row = db.execute("""
+                SELECT id FROM source_comparisons
+                WHERE site_id=? AND mode=? AND COALESCE(lead_days, 0)=?
+                ORDER BY id DESC LIMIT 1
+            """, (site_id, mode, lead_days or 0)).fetchone()
+        return row[0] if row else None
+
     def list(self, site_id, mode=None, lead_days=None):
         conditions, params = ['c.site_id=?'], [site_id]
         if mode:
