@@ -59,8 +59,12 @@ class ForecastService:
         self.weather = weather
 
     def _unchanged_run(self, site, request, expected, weather, extra, losses):
-        """Aynı türdeki son tahminle hava verisi ve ayarlar aynıysa o tahmini döndürür."""
-        previous_run = next((run for run in self.runs.list(site['id']) if run['source'] == request.source), None)
+        """Aynı türdeki ve istenen saatleri kapsayan son tahminle hava verisi ve ayarlar aynıysa
+        o tahmini döndürür. Saat kapsamına bakılır; böylece bugün ve yarın için ayrı ayrı (ör. iki
+        toplama script'iyle) tahmin oluşturulduğunda kayıtlar birbirini "değişti" saymaz."""
+        previous_run = next((run for run in self.runs.list(site['id'])
+                             if run['source'] == request.source and run['first_time'] and run['last_time']
+                             and run['first_time'] <= expected[0] and run['last_time'] >= expected[-1]), None)
         if previous_run is None:
             return None
         if any(previous_run[key] != site[key] for key in PARAMETERS):

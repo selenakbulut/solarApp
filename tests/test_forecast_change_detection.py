@@ -35,3 +35,15 @@ def test_setting_change_creates_new_run(service):
     first = forecasts.create(request())
     other = forecasts.create(request(temperature_coefficient=-0.005))
     assert not other.get('unchanged') and other['run']['id'] != first['run']['id']
+
+
+def test_today_and_tomorrow_runs_do_not_trigger_each_other(service):
+    forecasts = ForecastService(service.settings, service.comparisons.weather)
+    today = forecasts.create(request())
+    tomorrow = forecasts.create(request(start_date=date(2026, 12, 11), end_date=date(2026, 12, 11)))
+    assert not tomorrow.get('unchanged') and tomorrow['run']['id'] != today['run']['id']
+    again_today = forecasts.create(request())
+    again_tomorrow = forecasts.create(request(start_date=date(2026, 12, 11), end_date=date(2026, 12, 11)))
+    assert again_today['unchanged'] and again_today['run']['id'] == today['run']['id']
+    assert again_tomorrow['unchanged'] and again_tomorrow['run']['id'] == tomorrow['run']['id']
+    assert len(forecasts.runs.list(13)) == 2
