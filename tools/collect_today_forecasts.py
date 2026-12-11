@@ -1,10 +1,11 @@
-"""Bugünün ileri tahminini 15 dakikada bir üç kaynaktan kontrol eder.
+"""Bugünün ileri tahminini 15 dakikada bir (:00, :15, :30, :45) üç kaynaktan kontrol eder.
 
 Her kontrolde Open-Meteo, Visual Crossing ve MET Norway verisi çekilir. Üç kaynaktan
-en az birinin verisi bir önceki kayıttan farklıysa yeni karşılaştırma kaydedilir;
-hiçbiri değişmediyse kayıt oluşturulmaz. Her kontrolün sonucu bir CSV dosyasına
-yazılır; akşam gerçek üretim gelince "hangi saatte çekilen veri" sorusu bu
-dosyadaki kayıt kimlikleriyle cevaplanır.
+en az birinin verisi son tahminden farklıysa yeni tahmin kaydedilir. Kaydedilen her
+tahmin üç kaynağın da en son verisini içerir ve uygulamadaki Üretim tahmini ile
+Kaynak karşılaştırması ekranlarında görünür. Hiçbiri değişmediyse kayıt oluşturulmaz;
+ekranlardaki son tahmin hâlâ en güncel veridir. Her kontrolün sonucu bir CSV dosyasına
+yazılır.
 
 Backend açıkken ayrı bir terminalde çalıştırın (bilgisayar uyku moduna geçmemeli):
     .venv\\Scripts\\python.exe -m tools.collect_today_forecasts --sites 18 19 20
@@ -27,7 +28,6 @@ from zoneinfo import ZoneInfo
 
 ISTANBUL = ZoneInfo('Europe/Istanbul')
 PROJECT_DIR = Path(__file__).resolve().parents[1]
-PROVIDERS = ['open_meteo', 'visual_crossing', 'met_norway']
 CSV_COLUMNS = ['kontrol_zamani', 'saha_id', 'sonuc', 'kayit_id', 'onceki_kayit_id',
                'met_guncelleme', 'uyarilar']
 
@@ -44,10 +44,25 @@ def post(base_url, path, body, timeout=180):
 
 
 def next_slot(moment, interval):
-    """Bir sonraki çeyrek saat (interval=15 için :00, :15, :30, :45) + 1 dakika."""
+    """Bir sonraki tam dilim: interval=15 için :00, :15, :30, :45."""
     base = moment.replace(second=0, microsecond=0)
     minutes = (base.minute // interval + 1) * interval
-    return base.replace(minute=0) + timedelta(minutes=minutes + 1)
+    return base.replace(minute=0) + timedelta(minutes=minutes)
+
+
+def get(base_url, path, timeout=60):
+    with urlopen(f'{base_url.rstrip("/")}{path}', timeout=timeout) as response:
+        return json.load(response)
+
+
+def met_update(base_url, run_id):
+    """Tahminde kullanılan MET Norway güncellemesi (meta.updated_at)."""
+    try:
+        weather = get(base_url, f'/forecasts/{run_id}/weather-sources')
+        hours = (weather.get('providers') or {}).get('met_norway', {}).get('hourly') or []
+        return next((row.get('updated_at') for row in hours if row.get('updated_at')), '')
+    except (HTTPError, URLError, OSError, ValueError):
+        return ''
 
 
 def write_row(path, row):
@@ -63,23 +78,22 @@ def write_row(path, row):
 def check_site(args, site_id, today, log_path):
     """Tek saha için tek kontrol. Dönüş: False ise bu saha için bugün hesaplanacak saat kalmadı."""
     stamp = now_local().isoformat(timespec='seconds')
-    body = {'site_id': site_id, 'mode': 'live', 'providers': PROVIDERS,
-            'start_date': today, 'end_date': today, 'only_if_changed': True}
+    body = {'site_id': site_id, 'source': 'forecast', 'start_date': today, 'end_date': today,
+            'compare_weather_providers': True, 'include_met_norway': True, 'only_if_changed': True}
     if args.dry_run:
-        print(f'{stamp} | saha {site_id} | POST /source-comparisons {body}', flush=True)
+        print(f'{stamp} | saha {site_id} | POST /forecasts {body}', flush=True)
         return True
     row = {'kontrol_zamani': stamp, 'saha_id': site_id, 'kayit_id': '', 'onceki_kayit_id': '',
            'met_guncelleme': '', 'uyarilar': ''}
     keep_going = True
     try:
-        result = post(args.api, '/source-comparisons', body)
-        met = (result.get('sources') or {}).get('met_norway') or {}
-        row.update(met_guncelleme=met.get('issued_at') or '',
-                   uyarilar=' | '.join(result.get('warnings') or []))
-        if result.get('saved'):
-            row.update(sonuc='kaydedildi', kayit_id=result['id'])
+        result = post(args.api, '/forecasts', body)
+        run_id = result['run']['id']
+        row.update(met_guncelleme=met_update(args.api, run_id), uyarilar=result.get('warning') or '')
+        if result.get('unchanged'):
+            row.update(sonuc='değişmedi', onceki_kayit_id=run_id)
         else:
-            row.update(sonuc='değişmedi', onceki_kayit_id=result.get('previous_id') or '')
+            row.update(sonuc='kaydedildi', kayit_id=run_id)
     except HTTPError as error:
         detail = error.read().decode('utf-8', errors='replace')
         try:
@@ -87,7 +101,7 @@ def check_site(args, site_id, today, log_path):
         except ValueError:
             pass
         row.update(sonuc=f'hata HTTP {error.code}', uyarilar=str(detail))
-        if error.code == 422 and 'saat kalmadı' in str(detail):
+        if error.code == 422 and ('aralık kalmadı' in str(detail) or 'saat kalmadı' in str(detail)):
             keep_going = False
     except (URLError, OSError, ValueError, KeyError) as error:
         row.update(sonuc='hata', uyarilar=f'Backend\'e ulaşılamadı: {error}')
