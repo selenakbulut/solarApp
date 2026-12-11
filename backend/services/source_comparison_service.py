@@ -92,6 +92,16 @@ class SourceComparisonService:
         if len(rows_by_provider) < 2:
             raise WeatherError('Karşılaştırma için en az iki kaynaktan veri alınamadı. ' + ' '.join(warnings))
 
+        if request.only_if_changed:
+            previous_id = self.repository.latest_id(site['id'], request.mode, request.lead_days)
+            if previous_id is not None:
+                previous = self.repository.get(previous_id)['rows_by_provider']
+                if not source_comparison.weather_changed(previous, rows_by_provider):
+                    return {'saved': False, 'previous_id': previous_id, 'site_id': site['id'],
+                            'checked_at': now.isoformat(), 'warnings': warnings,
+                            'sources': {name: {key: info.get(key) for key in ('fetched_at', 'issued_at')}
+                                        for name, info in sources.items()}}
+
         comparison_id = self.repository.save(
             site=site, mode=request.mode, lead_days=request.lead_days, start_date=start, end_date=end,
             physical_model=source_comparison.PHYSICAL_MODEL,
@@ -99,7 +109,7 @@ class SourceComparisonService:
             temperature_coefficient=request.temperature_coefficient, warnings=warnings,
             sources=sources, rows_by_provider=rows_by_provider,
         )
-        return self.get(comparison_id)
+        return {'saved': True, **self.get(comparison_id)}
 
     def _hours(self, request, site, now, today):
         if request.mode == 'live':
