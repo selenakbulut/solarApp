@@ -125,3 +125,14 @@ Kayıtlar okunurken güncel sayaç verisiyle yeniden puanlanır: `GET /source-co
 İleri tahmin toplamak için `python -m tools.collect_source_comparisons --sites 12 13 14` komutunu
 6 saatte bir çalıştırın. Sayaç saati saha saatinden farklıysa `sites.meter_timezone`
 alanına yazın (ör. sabit UTC+3 için `Etc/GMT-3`).
+
+### Sağlayıcı sınırları
+
+Sınırlar `.env` dosyasından ayarlanır; her sağlayıcı ayrı sayılır.
+
+| Değişken | Varsayılan | Sağlayıcının ücretsiz sınırı |
+| --- | --- | --- |
+| `SOLAR_DAILY_API_LIMIT` | 5000 | Open-Meteo: günde 10.000 istek (ticari olmayan kullanım) |
+| `SOLAR_VISUAL_CROSSING_DAILY_API_LIMIT` | 1000 | — |
+| `SOLAR_VISUAL_CROSSING_RECORD_BUDGET` | 1000 | Visual Crossing: 24 saatte 1.000 kayıt; ileri tahmin isteği 1 kayıt |
+| `SOLAR_MET_NORWAY_DAILY_API_LIMIT` | 500 | MET Norway: sabit sınır yok; aynı istek en erken 3 saatte bir (önbellek) |
