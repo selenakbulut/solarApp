@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 from ..model import calculate_production
 from ..time_axis import HOUR, parse_utc
+from .change_detection import rows_changed
 from .comparison import metrics
 from .forecasts import calculate_hourly_forecast
 from .kentpark_candidate import is_kentpark, success_percent
@@ -90,27 +91,8 @@ WEATHER_KEYS = ('ghi', 'provider_gti', 'temperature', 'cloud_cover', 'wind_speed
 
 
 def weather_changed(previous, current, digits=3):
-    """previous/current: {kaynak: [satırlar]}. Ortak kaynaklarda hava verisi farklı mı?
-
-    - Önceki kayıtta olmayan bir kaynak veya saat geldiyse: değişti.
-    - Bu çekimde hata veren kaynak (öncekinde var, şimdi yok) değişiklik sayılmaz.
-    - Geçen saatler zaten istenmediği için yalnızca ortak saatler karşılaştırılır.
-    """
-    for provider, rows in current.items():
-        if provider not in previous:
-            return True
-        before = {row['hour_start']: row for row in previous[provider]}
-        for row in rows:
-            old = before.get(row['hour_start'])
-            if old is None:
-                return True
-            for key in WEATHER_KEYS:
-                new_value, old_value = row.get(key), old.get(key)
-                if (new_value is None) != (old_value is None):
-                    return True
-                if new_value is not None and round(new_value, digits) != round(old_value, digits):
-                    return True
-    return False
+    """previous/current: {kaynak: [satırlar]} (hour_start). Kurallar change_detection içinde."""
+    return rows_changed(previous, current, time_key='hour_start', keys=WEATHER_KEYS, digits=digits)
 
 
 def is_daylight(hour_start, latitude, longitude):
