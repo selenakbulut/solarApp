@@ -47,8 +47,12 @@ def build_request(site, hours, mode, *, lead_days=None):
         raise ValueError(f'Bilinmeyen mod: {mode}')
     days = (last - first).days + 1
     records = 24 * days if mode != 'live' else 1
-    url = f"{TIMELINE_URL}/{site['latitude']},{site['longitude']}/{first.isoformat()}/{last.isoformat()}"
-    return url, params, records
+    location = f"{TIMELINE_URL}/{site['latitude']},{site['longitude']}"
+    if mode == 'live':
+        # Tarihsiz istek VC'nin 15 günlük tahminidir ve her zaman 1 kayıt sayılır.
+        # timezone=Z ile bugünün UTC 00:00'ından başlar; geçmiş saatler zaten istenmez.
+        return location, params, records
+    return f"{location}/{first.isoformat()}/{last.isoformat()}", params, records
 
 
 def normalize(payload, hours):
