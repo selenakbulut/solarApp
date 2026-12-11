@@ -130,10 +130,10 @@ def test_visual_crossing_failure_keeps_primary_forecast(system, monkeypatch):
         ]}
         return SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: payload)
 
-    def reserve(endpoint, now, limit, *, provider='open_meteo', estimated_records=1):
+    def reserve(endpoint, now, limit, *, provider='open_meteo', **options):
         if case == 'quota' and provider == 'visual_crossing':
             raise QuotaError('Günlük hava servisi sınırı dolu.')
-        return reserve_request(endpoint, now, limit, provider=provider, estimated_records=estimated_records)
+        return reserve_request(endpoint, now, limit, provider=provider, **options)
 
     monkeypatch.setattr(weather, 'http_get', fetch)
     monkeypatch.setattr(weather.repo, 'reserve_request', reserve)
