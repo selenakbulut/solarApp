@@ -136,3 +136,17 @@ Sınırlar `.env` dosyasından ayarlanır; her sağlayıcı ayrı sayılır.
 | `SOLAR_VISUAL_CROSSING_DAILY_API_LIMIT` | 1000 | — |
 | `SOLAR_VISUAL_CROSSING_RECORD_BUDGET` | 1000 | Visual Crossing: 24 saatte 1.000 kayıt; ileri tahmin isteği 1 kayıt |
 | `SOLAR_MET_NORWAY_DAILY_API_LIMIT` | 500 | MET Norway: sabit sınır yok; aynı istek en erken 3 saatte bir (önbellek) |
+
+### Bugünün tahminini otomatik toplama
+
+Backend açıkken ayrı bir terminalde:
+
+```powershell
+.\.venv\Scripts\python.exe -m tools.collect_today_forecasts --sites 18 19 20
+```
+
+Script 15 dakikada bir (:01, :16, :31, :46) üç kaynaktan bugünün kalan saatlerini çeker.
+`only_if_changed` sayesinde üç kaynaktan en az birinin verisi değiştiyse yeni karşılaştırma
+kaydedilir, değişmediyse kayıt oluşmaz. Her kontrol `logs/kaynak_kontrol_<tarih>.csv`
+dosyasına yazılır. Varsayılan durma saati 18:00 (TSİ); `--until`, `--interval` ve
+deneme için `--once` / `--dry-run` seçenekleri vardır.
