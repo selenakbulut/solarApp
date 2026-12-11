@@ -114,6 +114,8 @@ class SourceComparisonCreate(InputModel):
     end_date: date | None = None
     lead_days: int | None = Field(default=None, ge=1, le=7)
     temperature_coefficient: FiniteFloat = Field(default=-0.004, ge=-0.02, le=0)
+    # True: hava verisi sahanın aynı moddaki son kaydıyla aynıysa yeni kayıt oluşturulmaz.
+    only_if_changed: bool = False
 
     @model_validator(mode="after")
     def valid_request(self):
