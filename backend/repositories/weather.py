@@ -26,22 +26,29 @@ class WeatherRepository:
         with transaction(self.db_path) as db:
             return db.execute(sql, bounds).fetchone()[0]
 
-    def reserve_request(self, endpoint, now, limit, *, provider='open_meteo', estimated_records=1):
+    def record_usage(self, now, connection=None, *, provider='visual_crossing'):
+        """Son 24 saatte harcanan kayıt sayısı (Visual Crossing queryCost toplamı)."""
+        sql = """SELECT COALESCE(SUM(record_count), 0) FROM api_requests
+                 WHERE provider=? AND datetime(requested_at) > datetime(?)"""
+        params = (provider, (now - timedelta(hours=24)).isoformat())
+        if connection is not None:
+            return connection.execute(sql, params).fetchone()[0]
+        with transaction(self.db_path) as db:
+            return db.execute(sql, params).fetchone()[0]
+
+    def reserve_request(self, endpoint, now, limit, *, provider='open_meteo', estimated_records=1,
+                        record_budget=VISUAL_CROSSING_RECORD_BUDGET):
         with transaction(self.db_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
             used = self.daily_usage(now, connection, provider=provider)
             if used >= limit:
-                raise QuotaError(f"Günlük hava servisi sınırı dolu: {used}/{limit}.")
+                raise QuotaError(f"Günlük hava servisi sınırı dolu ({provider}): {used}/{limit}.")
             if provider == 'visual_crossing':
-                window_start = (now - timedelta(hours=24)).isoformat()
-                records = connection.execute("""
-                    SELECT COALESCE(SUM(record_count), 0) FROM api_requests
-                    WHERE provider=? AND datetime(requested_at) > datetime(?)
-                """, (provider, window_start)).fetchone()[0]
-                if records + estimated_records > VISUAL_CROSSING_RECORD_BUDGET:
+                records = self.record_usage(now, connection, provider=provider)
+                if records + estimated_records > record_budget:
                     raise QuotaError(
                         f"Visual Crossing kayıt bütçesi yetersiz. Son 24 saat: {records}/"
-                        f"{VISUAL_CROSSING_RECORD_BUDGET}, bu istek için tahmin: {estimated_records} kayıt."
+                        f"{record_budget}, bu istek için tahmin: {estimated_records} kayıt."
                     )
             return connection.execute("""
                 INSERT INTO api_requests(requested_at, endpoint, status_code, success, provider, record_count)
