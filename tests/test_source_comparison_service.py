@@ -20,6 +20,7 @@ from backend.time_axis import HOUR
 
 LAT, LON = 40.862088, 33.094728
 NOW = datetime(2026, 12, 10, 8, 0, tzinfo=timezone.utc)
+SCALE = {'visual_crossing': 0.6}       # testler VC verisini değiştirmek için kullanır
 
 
 def clear_end(label_utc, scale):
@@ -54,13 +55,16 @@ def open_meteo_payload(params):
 
 def visual_crossing_payload(url):
     first, last = url.rsplit('/', 2)[-2:]
+    if not first[:4].isdigit():             # tarihsiz ileri tahmin: bugünden itibaren 15 gün
+        first, last = NOW.date().isoformat(), (NOW.date() + timedelta(days=14)).isoformat()
     day = date.fromisoformat(first)
     days = []
     while day <= date.fromisoformat(last):
         hours = []
         for hour in range(24):
             label = datetime(day.year, day.month, day.day, hour, tzinfo=timezone.utc)
-            hours.append({'datetimeEpoch': int(label.timestamp()), 'solarradiation': clear_end(label, 0.6),
+            hours.append({'datetimeEpoch': int(label.timestamp()),
+                          'solarradiation': clear_end(label, SCALE['visual_crossing']),
                           'temp': 5, 'windspeed': 7, 'cloudcover': 40, 'precip': 0, 'snow': 0,
                           'snowdepth': 0, 'dew': 0})
         days.append({'datetime': day.isoformat(), 'hours': hours})
