@@ -3,7 +3,7 @@ from functools import partial
 import math
 from zoneinfo import ZoneInfo
 
-from ..errors import QuotaError, WeatherError
+from ..errors import NotFoundError, QuotaError, WeatherError
 from ..model import calculate_cell_temperature, calculate_production
 from ..repositories.forecasts import ForecastRepository, PARAMETERS
 from ..repositories.sites import SiteRepository
@@ -15,7 +15,12 @@ from .model_test import (
     evaluate_kentpark_hour,
 )
 from .production_adjustments import GENERAL_MODEL_VERSION, hourly_energy_factor
+from .change_detection import FORECAST_WEATHER_KEYS, rows_changed
 from .timezones import site_timezone
+
+
+LOSS_KEYS = ('soiling_loss', 'reflection_loss', 'mismatch_loss', 'dc_cable_loss', 'ac_cable_loss',
+             'transformer_loss', 'shading_loss', 'availability_loss', 'snow_loss')
 
 
 def interval_labels(start_date, end_date):
@@ -52,6 +57,35 @@ class ForecastService:
         self.sites = SiteRepository(settings.db_path)
         self.runs = ForecastRepository(settings.db_path)
         self.weather = weather
+
+    def _unchanged_run(self, site, request, expected, weather, extra, losses):
+        """Aynı türdeki son tahminle hava verisi ve ayarlar aynıysa o tahmini döndürür."""
+        previous_run = next((run for run in self.runs.list(site['id']) if run['source'] == request.source), None)
+        if previous_run is None:
+            return None
+        if any(previous_run[key] != site[key] for key in PARAMETERS):
+            return None
+        if any(previous_run[key] != (losses[key] if losses else None) for key in LOSS_KEYS):
+            return None
+        stored = self.runs.get(previous_run['id'])
+        if (stored['assumptions'] or {}).get('temperature_coefficient') != request.temperature_coefficient:
+            return None
+        wanted = set(expected)
+        current = {'open_meteo': [row for row in weather if row['weather_time'] in wanted]}
+        for snapshot in extra:
+            current[snapshot['provider']] = [row for row in snapshot['hourly'] if row['weather_time'] in wanted]
+        try:
+            previous = {item['provider']: item['hourly'] for item in self.runs.weather_snapshots(previous_run['id'])}
+        except NotFoundError:
+            previous = {}
+        previous.setdefault('open_meteo', [{**row, 'weather_time': row['forecast_time']} for row in stored['hourly']])
+        if rows_changed(previous, current, time_key='weather_time', keys=FORECAST_WEATHER_KEYS):
+            return None
+        stored['is_fallback'] = False
+        stored['unchanged'] = True
+        stored['warning'] = (f"Hava verisi #{previous_run['id']} kaydından beri değişmedi; "
+                             'yeni kayıt oluşturulmadı, en son tahmin gösteriliyor.')
+        return stored
 
     def create(self, request):
         site = self.sites.get(request.site_id)
@@ -151,6 +185,12 @@ class ForecastService:
         snapshots = ([{'provider': 'open_meteo', 'request_id': weather[0]['request_id'],
                        'fetched_at': weather[0]['fetched_at'], 'irradiance_model': 'provider_gti',
                        'hourly': weather}] + extra) if extra else []
+        if request.only_if_changed:
+            unchanged = self._unchanged_run(site, request, expected, weather, extra, losses)
+            if unchanged is not None:
+                if warnings:
+                    unchanged['warning'] = ' '.join([unchanged['warning'], *warnings])
+                return unchanged
         calculate_energy = partial(
             calculate_production,
             dc_power_kwp=dc_power, inverter_power_kw=site['ac_power_kw'],
