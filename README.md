@@ -126,13 +126,31 @@ Kayıtlar okunurken güncel sayaç verisiyle yeniden puanlanır: `GET /source-co
 6 saatte bir çalıştırın. Sayaç saati saha saatinden farklıysa `sites.meter_timezone`
 alanına yazın (ör. sabit UTC+3 için `Etc/GMT-3`).
 
+### Ücretli Open-Meteo anahtarı
+
+Şirket kullanımı ticari olduğu için ücretli Open-Meteo aboneliği gerekir. Anahtarı `.env`
+dosyasına ekle (git'e gitmez) ve backend'i yeniden başlat:
+
+```dotenv
+OPEN_METEO_API_KEY=BURAYA_OPEN_METEO_ANAHTARIN
+```
+
+Anahtar tanımlıyken istekler `customer-api.open-meteo.com` gibi ücretli adreslere gider,
+anahtar `raw_api_responses` tablosuna ve hata mesajlarına yazılmaz, `SOLAR_DAILY_API_LIMIT`
+için 10.000 üst sınırı kalkar. Uygulamanın kullandığı geçmiş hava ve önceki çalıştırma
+servisleri Standard planda yoktur; Professional plan gerekir.
+
+Hava modeli `SOLAR_OPEN_METEO_MODEL` ile seçilir (varsayılan `icon_seamless`; Romanya
+sahalarında best_match ile birebir aynı). Geçmiş hava arşivinde ICON olmadığından orada
+model gönderilmez.
+
 ### Sağlayıcı sınırları
 
 Sınırlar `.env` dosyasından ayarlanır; her sağlayıcı ayrı sayılır.
 
 | Değişken | Varsayılan | Sağlayıcının ücretsiz sınırı |
 | --- | --- | --- |
-| `SOLAR_DAILY_API_LIMIT` | 5000 | Open-Meteo: günde 10.000 istek (ticari olmayan kullanım) |
+| `SOLAR_DAILY_API_LIMIT` | 5000 | Open-Meteo: günde 10.000 istek (ücretsiz, ticari olmayan kullanım); anahtarla günlük sınır yok |
 | `SOLAR_VISUAL_CROSSING_DAILY_API_LIMIT` | 1000 | — |
 | `SOLAR_VISUAL_CROSSING_RECORD_BUDGET` | 1000 | Visual Crossing: 24 saatte 1.000 kayıt; ileri tahmin isteği 1 kayıt |
 | `SOLAR_MET_NORWAY_DAILY_API_LIMIT` | 500 | MET Norway: sabit sınır yok; aynı istek en erken 3 saatte bir (önbellek) |

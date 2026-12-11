@@ -61,6 +61,15 @@ def _needs_refresh(row, kind, now, local_today):
     return age < timedelta(0) or age >= ttl
 
 
+def customer_url(url):
+    """Ücretli Open-Meteo adresi: api.open-meteo.com -> customer-api.open-meteo.com."""
+    scheme, rest = url.split('://', 1)
+    host = rest.split('/', 1)[0]
+    if host.endswith('open-meteo.com') and not host.startswith('customer-'):
+        return f'{scheme}://customer-{rest}'
+    return url
+
+
 def utc_now():
     return datetime.now(timezone.utc)
 
@@ -76,6 +85,9 @@ class WeatherService:
     def request_json(self, url, params, validator, *, provider='open_meteo', estimated_records=1):
         now = self.clock()
         visual_crossing = provider == 'visual_crossing'
+        api_key = self.settings.open_meteo_api_key if provider == 'open_meteo' else ''
+        if api_key:
+            url, params = customer_url(url), {**params, 'apikey': api_key}
         limit = self.settings.visual_crossing_daily_api_limit if visual_crossing else self.settings.daily_api_limit
         request_id = self.repo.reserve_request(
             url, now, limit, provider=provider, estimated_records=estimated_records,
@@ -96,9 +108,12 @@ class WeatherService:
             if visual_crossing:
                 detail = f' (HTTP {status})' if status is not None and status >= 400 else ''
                 raise WeatherError(f'Visual Crossing yanıtı alınamadı veya geçersiz{detail}.') from None
-            raise WeatherError(f"Open-Meteo verisi alınamadı veya geçersiz: {error}") from error
+            message = str(error).replace(api_key, '***') if api_key else str(error)
+            detail = f' (HTTP {status})' if status in (400, 401, 403) and api_key else ''
+            raise WeatherError(f"Open-Meteo verisi alınamadı veya geçersiz{detail}: {message}") from None
         finally:
-            safe_params = {key: value for key, value in params.items() if key != 'key'}
+            # API anahtarları veritabanına (raw_api_responses.params_json) yazılmaz.
+            safe_params = {key: value for key, value in params.items() if key not in ('key', 'apikey')}
             query_cost = payload.get('queryCost') if visual_crossing and isinstance(payload, dict) else None
             record_count = query_cost if type(query_cost) is int and query_cost >= 0 else None
             self.repo.finish_request(
