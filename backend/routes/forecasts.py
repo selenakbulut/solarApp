@@ -31,7 +31,7 @@ def compare_history(request: Request, archive_run_id: Annotated[int, Query(gt=0)
 @router.post('/forecasts', status_code=201)
 def create_forecast(body: ForecastCreate, request: Request, response: Response):
     result = request.app.state.forecasts.create(body)
-    if result['is_fallback']:
+    if result['is_fallback'] or result.get('unchanged'):
         response.status_code = 200
     return forecast_response(result)
 
