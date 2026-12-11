@@ -155,17 +155,23 @@ Sınırlar `.env` dosyasından ayarlanır; her sağlayıcı ayrı sayılır.
 | `SOLAR_VISUAL_CROSSING_RECORD_BUDGET` | 1000 | Visual Crossing: 24 saatte 1.000 kayıt; ileri tahmin isteği 1 kayıt |
 | `SOLAR_MET_NORWAY_DAILY_API_LIMIT` | 500 | MET Norway: sabit sınır yok; aynı istek en erken 3 saatte bir (önbellek) |
 
-### Bugünün tahminini otomatik toplama
+### İleri tahmini otomatik toplama (15 dakikada bir)
 
-Backend açıkken ayrı bir terminalde:
+Backend açıkken ayrı bir terminalde, tarihleri seçerek:
 
 ```powershell
-.\.venv\Scripts\python.exe -m tools.collect_today_forecasts --sites 18 19 20
+.\.venv\Scripts\python.exe -m tools.collect_forecasts --sites 18 19 20                    # bugün
+.\.venv\Scripts\python.exe -m tools.collect_forecasts --sites 18 19 20 --start yarin      # yarın
+.\.venv\Scripts\python.exe -m tools.collect_forecasts --sites 18 19 20 --start 2026-12-12 --end 2026-12-13
 ```
 
-Script 15 dakikada bir (:00, :15, :30, :45) üç kaynaktan bugünün kalan saatlerini çeker.
-`only_if_changed` sayesinde üç kaynaktan en az birinin verisi değiştiyse yeni tahmin kaydedilir
-(üç kaynağın en son verisiyle; Üretim tahmini ve Kaynak karşılaştırması ekranlarında görünür),
-değişmediyse kayıt oluşmaz ve ekrandaki son tahmin güncel kalır. Her kontrol `logs/kaynak_kontrol_<tarih>.csv`
-dosyasına yazılır. Varsayılan durma saati 18:00 (TSİ); `--until`, `--interval` ve
-deneme için `--once` / `--dry-run` seçenekleri vardır.
+`--start` / `--end`: `bugun`, `yarin`, `+2` (2 gün sonra) ya da `2026-12-12`; yalnızca ileri tarih,
+en fazla 7 gün. Script 15 dakikada bir (:00, :15, :30, :45) üç kaynaktan seçilen günlerin kalan
+saatlerini çeker. `only_if_changed` sayesinde üç kaynaktan en az birinin verisi değiştiyse yeni
+tahmin kaydedilir (üç kaynağın en son verisiyle; Üretim tahmini ve Kaynak karşılaştırması
+ekranlarında görünür), değişmediyse kayıt oluşmaz. Karşılaştırma yalnızca aynı saatleri kapsayan
+önceki tahminle yapılır; bu yüzden bugün ve yarın için iki ayrı terminalde aynı anda çalıştırılabilir.
+Her kontrol `logs/tahmin_kontrol_<günler>.csv` dosyasına yazılır. Varsayılan durma zamanı son tahmin
+gününün 18:00'idir (TSİ); `--until 21:00` ya da `--until "2026-12-12 09:00"` ile değiştirilir.
+`--interval`, deneme için `--once` / `--dry-run` seçenekleri vardır. Eski komut
+`tools.collect_today_forecasts` bugün için aynı şekilde çalışmaya devam eder.
