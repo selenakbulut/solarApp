@@ -142,6 +142,13 @@ def write_row(path, row):
               f'{len(PENDING_ROWS)} satır bekletiliyor, dosya kapanınca yazılacak.', flush=True)
 
 
+def current_days(days, today):
+    """Gece yarısı geçince biten günler aralıktan düşer (backend geçmiş günü ileri tahminde kabul etmez).
+    Dönüş: (ilk, son) ya da aralık bittiyse None."""
+    first = max(days[0], today)
+    return (first, days[1]) if first <= days[1] else None
+
+
 def check_site(args, site_id, days, log_path):
     """Tek saha için tek kontrol. Dönüş: False ise bu saha için hesaplanacak saat kalmadı."""
     stamp = now_local().isoformat(timespec='seconds')
@@ -209,7 +216,11 @@ def main():
 
     try:
         while active:
-            active = [site for site in active if check_site(args, site, days, log_path)]
+            window = current_days(days, now_local().date())
+            if window is None:
+                print('Seçilen günler bitti.', flush=True)
+                break
+            active = [site for site in active if check_site(args, site, window, log_path)]
             if args.once:
                 break
             wake = next_slot(now_local(), args.interval)

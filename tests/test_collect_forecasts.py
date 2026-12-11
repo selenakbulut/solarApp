@@ -3,7 +3,7 @@ from datetime import date, datetime
 
 import pytest
 
-from tools.collect_forecasts import ISTANBUL, next_slot, parse_day, stop_time, target_days
+from tools.collect_forecasts import ISTANBUL, current_days, next_slot, parse_day, stop_time, target_days
 
 TODAY = date(2026, 12, 11)
 NOW = datetime(2026, 12, 11, 17, 10, tzinfo=ISTANBUL)
@@ -35,3 +35,10 @@ def test_stop_time_defaults_to_last_target_day():
 def test_slots_are_quarter_hours():
     assert next_slot(NOW, 15) == datetime(2026, 12, 11, 17, 15, tzinfo=ISTANBUL)
     assert next_slot(datetime(2026, 12, 11, 23, 50, tzinfo=ISTANBUL), 15).day == 12
+
+
+def test_past_days_drop_out_after_midnight():
+    days = (date(2026, 12, 12), date(2026, 12, 14))
+    assert current_days(days, TODAY) == days
+    assert current_days(days, date(2026, 12, 13)) == (date(2026, 12, 13), date(2026, 12, 14))
+    assert current_days(days, date(2026, 12, 15)) is None
