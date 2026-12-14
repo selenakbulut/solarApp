@@ -20,7 +20,12 @@ aynı saatleri kapsayan önceki tahminle karşılaştırılır.
 Çalışırken CSV dosyasını Excel'de açmak yerine bir kopyasını açın; Excel dosyayı
 kilitler. Kilitliyse script durmaz, satırları bekletip dosya kapanınca yazar.
 
+Belirli saatlerde birer kez çekmek için (ör. bugün 18:00 ve yarın 08:00, 15 Aralık tahmini):
+    .venv\\Scripts\\python.exe -m tools.collect_forecasts --sites 18 19 20 --start 2026-12-15 --at 18:00 "2026-12-15 08:00"
+
 Seçenekler:
+    --at              yalnızca bu saatlerde (TSİ) birer kontrol: 18:00 (bugün) ya da "2026-12-15 08:00"
+    --her-seferinde-kaydet  hava verisi değişmese de her kontrolde yeni tahmin kaydı aç
     --start bugun     ilk tahmin günü: bugun, yarin, +2 (2 gün sonra) ya da 2026-12-12
     --end             son tahmin günü (verilmezse --start ile aynı gün)
     --interval 15     kontrol aralığı (dakika)
@@ -92,6 +97,35 @@ def stop_time(text, last_day, now):
     return moment
 
 
+def parse_moments(texts, now):
+    """'18:00' -> bugün 18:00, '2026-12-15 08:00' -> o an (TSİ). Sıralı liste; geçmiş an hata verir."""
+    moments = []
+    for text in texts:
+        value = text.strip()
+        try:
+            if ' ' in value or 'T' in value:
+                moment = datetime.fromisoformat(value)
+            else:
+                hour, minute = (int(part) for part in value.split(':'))
+                moment = datetime.combine(now.date(), datetime.min.time()).replace(hour=hour, minute=minute)
+        except ValueError:
+            raise SystemExit(f'Saat anlaşılamadı: {text!r}. ör. 18:00 ya da "2026-12-15 08:00"') from None
+        moment = moment.replace(tzinfo=ISTANBUL)
+        if moment < now - timedelta(minutes=1):
+            raise SystemExit(f'{moment:%d.%m %H:%M} geçmişte kaldı; ileri bir saat verin.')
+        moments.append(moment)
+    return sorted(moments)
+
+
+def sleep_until(moment):
+    """Uzun beklemeleri dakikalık parçalarla yapar (bilgisayar saati kayarsa sapma birikmez)."""
+    while True:
+        remaining = (moment - now_local()).total_seconds()
+        if remaining <= 0:
+            return
+        time.sleep(min(remaining, 60.0))
+
+
 def post(base_url, path, body, timeout=180):
     request = Request(f'{base_url.rstrip("/")}{path}', data=json.dumps(body).encode('utf-8'),
                       headers={'Content-Type': 'application/json'}, method='POST')
@@ -154,7 +188,7 @@ def check_site(args, site_id, days, log_path):
     stamp = now_local().isoformat(timespec='seconds')
     first, last = (day.isoformat() for day in days)
     body = {'site_id': site_id, 'source': 'forecast', 'start_date': first, 'end_date': last,
-            'compare_weather_providers': True, 'include_met_norway': True, 'only_if_changed': True}
+            'compare_weather_providers': True, 'include_met_norway': True, 'only_if_changed': not args.always}
     if args.dry_run:
         print(f'{stamp} | saha {site_id} | POST /forecasts {body}', flush=True)
         return True
@@ -201,16 +235,23 @@ def main():
     parser.add_argument('--end', default=None, help='Son tahmin günü (varsayılan: --start)')
     parser.add_argument('--interval', type=int, default=15, choices=[5, 10, 15, 20, 30, 60])
     parser.add_argument('--until', default='18:00', help='Durma saati (TSİ), ör. 18:00 ya da "2026-12-12 09:00"')
+    parser.add_argument('--at', nargs='+', default=None,
+                        help='Yalnızca bu saatlerde (TSİ) birer kontrol: 18:00 ya da "2026-12-15 08:00"')
+    parser.add_argument('--her-seferinde-kaydet', dest='always', action='store_true',
+                        help='Hava verisi değişmese de her kontrolde yeni tahmin kaydı aç')
     parser.add_argument('--once', action='store_true')
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args()
 
     start = now_local()
     days = target_days(args.start, args.end, start.date())
-    stop_at = stop_time(args.until, days[1], start)
     span = days[0].isoformat() if days[0] == days[1] else f'{days[0]}_{days[1]}'
     log_path = PROJECT_DIR / 'logs' / f'tahmin_kontrol_{span}.csv'
     active = list(args.sites)
+    if args.at:
+        run_at_moments(args, parse_moments(args.at, start), days, span, log_path)
+        return
+    stop_at = stop_time(args.until, days[1], start)
     print(f'Başladı: {start:%d.%m %H:%M} TSİ | tahmin günleri: {span.replace("_", " – ")} | sahalar: {active} | '
           f'her {args.interval} dk | bitiş: {stop_at:%d.%m %H:%M} | kayıt dosyası: {log_path}', flush=True)
 
@@ -230,6 +271,32 @@ def main():
             time.sleep(max(1.0, (wake - now_local()).total_seconds()))
         if not active:
             print('Seçilen günler için hesaplanacak saat kalmadı.', flush=True)
+    except KeyboardInterrupt:
+        print('\nDurduruldu (Ctrl+C).', flush=True)
+    finally:
+        if PENDING_ROWS:
+            write_row(log_path, PENDING_ROWS.pop())
+            if PENDING_ROWS:
+                print(f'  ! {len(PENDING_ROWS)} satır CSV\'ye yazılamadı.', flush=True)
+
+
+def run_at_moments(args, moments, days, span, log_path):
+    """--at: verilen her an için bir kontrol, sonra çıkış."""
+    print(f'Başladı: {now_local():%d.%m %H:%M} TSİ | tahmin günleri: {span.replace("_", " – ")} | sahalar: {args.sites} | '
+          f'çekim saatleri: {", ".join(f"{m:%d.%m %H:%M}" for m in moments)} | kayıt dosyası: {log_path}', flush=True)
+    try:
+        for moment in moments:
+            if moment > now_local():
+                print(f'Bekleniyor: {moment:%d.%m %H:%M} TSİ (bilgisayar uyku moduna geçmemeli, backend açık kalmalı)',
+                      flush=True)
+                sleep_until(moment)
+            window = current_days(days, now_local().date())
+            if window is None:
+                print('Seçilen günler bitti.', flush=True)
+                break
+            for site in args.sites:
+                check_site(args, site, window, log_path)
+        print('Bütün çekimler tamamlandı.', flush=True)
     except KeyboardInterrupt:
         print('\nDurduruldu (Ctrl+C).', flush=True)
     finally:

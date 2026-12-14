@@ -3,7 +3,8 @@ from datetime import date, datetime
 
 import pytest
 
-from tools.collect_forecasts import ISTANBUL, current_days, next_slot, parse_day, stop_time, target_days
+from tools.collect_forecasts import (ISTANBUL, current_days, next_slot, parse_day, parse_moments, stop_time,
+                                     target_days)
 
 TODAY = date(2026, 12, 11)
 NOW = datetime(2026, 12, 11, 17, 10, tzinfo=ISTANBUL)
@@ -42,3 +43,12 @@ def test_past_days_drop_out_after_midnight():
     assert current_days(days, TODAY) == days
     assert current_days(days, date(2026, 12, 13)) == (date(2026, 12, 13), date(2026, 12, 14))
     assert current_days(days, date(2026, 12, 15)) is None
+
+
+def test_fixed_moments_today_and_tomorrow():
+    moments = parse_moments(['2026-12-12 08:00', '18:00'], NOW)
+    assert moments == [datetime(2026, 12, 11, 18, 0, tzinfo=ISTANBUL), datetime(2026, 12, 12, 8, 0, tzinfo=ISTANBUL)]
+    with pytest.raises(SystemExit):
+        parse_moments(['09:00'], NOW)                      # bugün 09:00 geçti
+    with pytest.raises(SystemExit):
+        parse_moments(['sabah'], NOW)

@@ -173,7 +173,9 @@ ekranlarında görünür), değişmediyse kayıt oluşmaz. Karşılaştırma yal
 önceki tahminle yapılır; bu yüzden bugün ve yarın için iki ayrı terminalde aynı anda çalıştırılabilir.
 Her kontrol `logs/tahmin_kontrol_<günler>.csv` dosyasına yazılır. Varsayılan durma zamanı son tahmin
 gününün 18:00'idir (TSİ); `--until 21:00` ya da `--until "2026-12-12 09:00"` ile değiştirilir.
-`--interval`, deneme için `--once` / `--dry-run` seçenekleri vardır. Eski komut
+`--interval`, deneme için `--once` / `--dry-run` seçenekleri vardır. Belirli saatlerde birer kez çekmek için `--at` kullanılır
+(ör. `--start 2026-12-15 --at 18:00 "2026-12-15 08:00"`: bugün 18:00 ve yarın 08:00); hava verisi
+değişmese de her çekimde kayıt açmak için `--her-seferinde-kaydet` eklenir. Eski komut
 `tools.collect_today_forecasts` bugün için aynı şekilde çalışmaya devam eder.
 
 ### Çeyrek saatlik (15 dk) üretim tahmini
