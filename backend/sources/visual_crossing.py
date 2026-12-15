@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 import os
 
 from ..errors import WeatherError
+from ..services.sun_edges import fix_edge_hours
 from ..time_axis import HOUR, UTC, format_utc, parse_utc
 from .common import check_row, number_or_none
 
@@ -79,6 +80,12 @@ def normalize(payload, hours):
                 'snow_depth_m': None if depth_cm is None else depth_cm / 100,
                 'dew_point': number_or_none(hour.get('dew'), 'dew'),
             }
+    latitude, longitude = payload.get('latitude'), payload.get('longitude')
+    if isinstance(latitude, (int, float)) and isinstance(longitude, (int, float)) and by_start:
+        ordered = sorted(by_start)          # gün doğumu / batımı saatleri (bkz. services/sun_edges)
+        fixed = fix_edge_hours([by_start[stamp] for stamp in ordered], lambda row: parse_utc(row['hour_start']),
+                               latitude, longitude, 'ghi')
+        by_start = {row['hour_start']: row for row in fixed}
     rows = []
     for stamp in hours:
         row = by_start.get(stamp)

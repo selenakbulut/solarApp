@@ -1,10 +1,12 @@
 """Normalize Visual Crossing Timeline weather fields for provider comparisons."""
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import math
 import os
+from zoneinfo import ZoneInfo
 
 from ..errors import WeatherError
 from .panel_irradiance import estimate_panel_irradiance as estimate_visual_crossing_tilted_radiation
+from .sun_edges import fix_edge_hours
 
 
 def _finite_number(value):
@@ -77,6 +79,10 @@ def visual_crossing_request(site, expected):
 def validate_visual_crossing_hours(payload, site, expected):
     try:
         rows = normalize_visual_crossing_hours(payload, site['timezone'])
+        zone = ZoneInfo(site['timezone'])
+        rows = fix_edge_hours(  # gün doğumu / batımı saatleri (bkz. sun_edges)
+            rows, lambda row: datetime.fromisoformat(row['weather_time']).replace(tzinfo=zone).astimezone(timezone.utc)
+            - timedelta(hours=1), site['latitude'], site['longitude'], 'shortwave_radiation')
         by_time = {row['weather_time']: row for row in rows}
         selected = [by_time[stamp] for stamp in expected]
     except (ValueError, KeyError, TypeError):
