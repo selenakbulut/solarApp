@@ -73,3 +73,10 @@ def test_hourly_factor_takes_smaller_and_can_be_disabled(monkeypatch):
     assert hourly_energy_factor(SITE, end, weather) == pytest.approx(0.65)
     # Kentpark test yolu (hava sıcaklığı kullanılmaz) etkilenmez.
     assert hourly_energy_factor(SITE, end, weather, use_air_temperature=False, winter=True) != 0.25
+
+
+def test_warm_snow_does_not_stick():
+    # 12.12: tahminde +3 °C'de kar; gerçekte yağmur yağdı. Panel örtülmemeli.
+    weather = rows({h: (3.0, 1.3, 100, 0.4, 100) for h in range(9, 14)})
+    assert w.winter_factors(DAY + timedelta(hours=13), weather)[0] == 1.0
+    assert w.snowfall_cm({'precipitation_type': 'Karla karışık yağmur', 'precipitation_mm': 2.0}) == 0.0

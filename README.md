@@ -79,7 +79,7 @@ düşürür; v2.0 kuralının çarpanıyla karşılaştırılıp küçük olan k
 
 | Kural | Koşul | Çarpan |
 |---|---|---|
-| Kar | Taze kar (0,5 cm paneli tamamen örter); kar yağmıyorken ve T > −ışınım/80 iken saatte %25 açılır | 1 − örtü |
+| Kar | T ≤ 1 °C'de düşen taze kar (0,5 cm paneli tamamen örter; daha sıcakta tutunmaz); kar yağmıyorken ve T > −ışınım/80 iken saatte %25 açılır | 1 − örtü |
 | Kırağı/kırç | T ≤ 0 °C ve T − çiy noktası ≤ 1,5 °C | açık gökyüzü ×0,80 … kapalı ×0,25 |
 | Erime | 0 °C üstündeki her saatte buz kaybı yarıya iner | |
 

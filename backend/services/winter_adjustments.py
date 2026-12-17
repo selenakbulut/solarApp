@@ -9,6 +9,7 @@ Kalibrasyon (Butimanu Land 1, 12–16 Aralık 2026; Visual Crossing istasyon gö
   15.12 kar (05–08 arası 1,1 cm, ~0 °C): kayıp oranı 08: 0,16 · 09: 0,49 · 10: 0,78 · 11: ~1
   16.12 kırç (−1 °C, çiy farkı ≤1,5 °C, kapalı/pus): 08–12 arası ~0,20–0,30; ısınınca 13: 0,50 · 14: 0,76
   13.12 kırağı (−2,6 °C, açık gökyüzü): 08: 0,82 · 09: 0,84
+Geriye dönük test (12.12): tahminde +3 °C'de görünen kar paneli örtmemeli → kar yalnız T ≤ 1 °C'de tutunur.
 Yalnız iki olaydan türetildi; kış boyunca yeni olaylarla yeniden ayarlanmalı.
 """
 from datetime import timedelta
@@ -22,7 +23,8 @@ SNOW_FULL_COVER_CM = 0.5        # bu kadar taze kar paneli tamamen örter
 SNOW_CLEAR_PER_HOUR = 0.25      # kayma/erime koşulunda saatlik açılan oran (25° eğim, ince ıslak kar)
 SNOW_SLIDE_W_PER_C = 80.0
 SNOWING_CM = 0.1                # bu ve üstü saatlik yağışta panel açılmaz
-MET_SNOW_CM_PER_MM = {'Kar': 0.7, 'Karla karışık yağmur': 0.35}
+SNOW_STICK_MAX_TEMP = 1.0       # daha sıcak havada düşen kar (sulu kar) panelde tutunmaz
+MET_SNOW_CM_PER_MM = {'Kar': 0.7}
 
 # Kırağı/kırç: sıcaklık ≤0 °C ve çiy noktasına yakın (yüzeyde buz birikir).
 ICE_MAX_TEMP = 0.0
@@ -74,7 +76,7 @@ def winter_factors(end, weather_by_end):
         temperature = row.get('temperature')
         poa = row.get('tilted_radiation') or 0.0
 
-        fresh = snowfall_cm(row)
+        fresh = snowfall_cm(row) if temperature is not None and temperature <= SNOW_STICK_MAX_TEMP else 0.0
         snow_cover = min(1.0, snow_cover + fresh / SNOW_FULL_COVER_CM)
         if (snow_cover and fresh < SNOWING_CM and temperature is not None
                 and temperature > -poa / SNOW_SLIDE_W_PER_C):
