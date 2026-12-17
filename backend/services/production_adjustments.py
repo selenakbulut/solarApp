@@ -1,14 +1,31 @@
 from datetime import timedelta
 
+from . import winter_adjustments
 from .solar import interval_solar_context, low_irradiance_sunset_factor, solar_noon_on_date
 
 
 PREVIOUS_GENERAL_MODEL_VERSION = 'v1.2-hourly-conditions'
-GENERAL_MODEL_VERSION = 'v2.0-hourly-start'
+GENERAL_MODEL_VERSION = 'v2.1-kar-buz'
+# Genel modelin önceki sürümleri; kayıtlı tahminler bu sürümlerle de okunabilir.
+GENERAL_MODEL_HISTORY = ('v2.0-hourly-start', PREVIOUS_GENERAL_MODEL_VERSION)
 HOUR = timedelta(hours=1)
 
 
-def hourly_energy_factor(site, end, weather_by_end, *, use_air_temperature=True):
+def hourly_energy_factor(site, end, weather_by_end, *, use_air_temperature=True, winter=None):
+    """Saatlik düzeltme çarpanı: v2.0 kurallarından biri ile kış (kar/buz) kuralının küçüğü.
+
+    winter=None ise SOLAR_WINTER_RULES ortam değişkenine bakılır. Kış kuralı yalnız hava
+    sıcaklığı kullanılan (genel) modelde uygulanır.
+    """
+    factor = _hourly_condition_factor(site, end, weather_by_end, use_air_temperature=use_air_temperature)
+    if winter is None:
+        winter = winter_adjustments.enabled()
+    if winter and use_air_temperature:
+        factor = min(factor, winter_adjustments.winter_factor(end, weather_by_end))
+    return factor
+
+
+def _hourly_condition_factor(site, end, weather_by_end, *, use_air_temperature=True):
     """Select one energy correction using the site's solar position and weather."""
     row = weather_by_end[end]
     radiation = row['tilted_radiation']

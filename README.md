@@ -68,9 +68,25 @@ Vite, `/api` isteklerini FastAPI’ye yönlendirir. Uygulamayı durdurmak için 
 
 Tahmin ve gerçek üretim saatleri **aralık başlangıcını** gösterir. Örneğin `12:00`, yerel saatte 12:00 dahil, 13:00 hariç üretimdir. Normal sayaç dosyaları için “Saat başlangıcı”, önceden bir saat ileri kaydırılmış dosyalar için “Saat bitişi” seçilir. Daha önce doğru seçenekle yüklenen üretimi yeniden yüklemek gerekmez.
 
-Yeni tahminler `v2.0-hourly-start` olarak kaydedilir. SQLite üretim eşleştirme anahtarları ve Open-Meteo ışınım saatleri aralık bitişinde tutulur. API, ekran ve yeni dışa aktarımlar aynı aralığın başlangıcını verir. Eski sürümler kendi model kimliklerini korur. Çekim zamanları ve kWh değerleri bu dönüşümden etkilenmez.
+Yeni tahminler `v2.1-kar-buz` olarak kaydedilir (önceki: `v2.0-hourly-start`). SQLite üretim eşleştirme anahtarları ve Open-Meteo ışınım saatleri aralık bitişinde tutulur. API, ekran ve yeni dışa aktarımlar aynı aralığın başlangıcını verir. Eski sürümler kendi model kimliklerini korur. Çekim zamanları ve kWh değerleri bu dönüşümden etkilenmez.
 
 ## Üretim modeli ve hava verisi
+
+### Kar ve buz kuralı (v2.1)
+
+`backend/services/winter_adjustments.py`, saatlik çarpanı panel üzerindeki kar ve kırağı/kırç için
+düşürür; v2.0 kuralının çarpanıyla karşılaştırılıp küçük olan kullanılır.
+
+| Kural | Koşul | Çarpan |
+|---|---|---|
+| Kar | Taze kar (0,5 cm paneli tamamen örter); kar yağmıyorken ve T > −ışınım/80 iken saatte %25 açılır | 1 − örtü |
+| Kırağı/kırç | T ≤ 0 °C ve T − çiy noktası ≤ 1,5 °C | açık gökyüzü ×0,80 … kapalı ×0,25 |
+| Erime | 0 °C üstündeki her saatte buz kaybı yarıya iner | |
+
+Katsayılar Butimanu Land 1'in 13, 15 ve 16 Aralık 2026 gözlemlerinden (Visual Crossing istasyon
+verisi + gerçek üretim) türetildi. `SOLAR_WINTER_RULES=0` ile kapatılır. Kayıtlı tahminlerde eski/yeni
+karşılaştırması: `python -m tools.kar_buz_testi --baslangic 2026-12-12 --bitis 2026-12-16`.
+
 
 - Fiziksel üretim hesabı `backend/model.py` içinde yapılır. Hesap panel düzlemindeki ışınımı, sıcaklığı, santral kapasitesini, panel yaşını, inverter verimini ve kayıpları kullanır.
 - `backend/services/production_adjustments.py`, güneş konumu ve hava koşullarına göre saatlik düzeltmeleri uygular.
@@ -111,7 +127,7 @@ Proje kökünde çalıştır:
 - **Eğik ışınım:** Kaynak kendi eğik ışınımını veriyorsa (Open-Meteo GTI) doğrudan kullanılır;
   vermiyorsa (Visual Crossing, MET) GHI'den Erbs/Hay–Davies ile hesaplanır.
 - **Üretim:** Her kaynak için fiziksel (`physical-v1`) ve optimize (Kentpark'ta
-  `v2.1-kentpark-auto`, diğer sahalarda `v2.0-hourly-start`) üretim ayrı hesaplanır.
+  `v2.1-kentpark-auto`, diğer sahalarda `v2.1-kar-buz`) üretim ayrı hesaplanır.
 - **Modeller:** Her kaynak için kullanılan veri servisi, hava modeli ve ışınım yöntemi kaydedilir.
 - **Puanlama:** Tüm kaynakların ve sayacın verisi olan gündüz saatleri; MAE, RMSE, bias ve başarı yüzdesi.
 
