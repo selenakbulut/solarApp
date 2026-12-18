@@ -72,6 +72,21 @@ Yeni tahminler `v2.1-kar-buz` olarak kaydedilir (önceki: `v2.0-hourly-start`). 
 
 ## Üretim modeli ve hava verisi
 
+### 15 dakikalık tahmin karşılaştırması
+
+Romanya Open-Meteo'nun gerçek 15 dakikalık modellerinin alanı dışında olduğu için `minutely_15`
+orada saatlik veriden ara değerlenir. `backend/services/quarter_hour.py` saatlik tahmini kendi
+geometrimizle böler: açık gök indeksi (güneş alçakken bulut örtüsünden), saat ortaları arasında
+kademeli geçiş, çeyreğin kendi güneş konumu ve saatlik enerjinin korunması.
+
+```
+# 18:00'de (önceki gün) ve 08:00'de (aynı gün) üç yöntem: OM_15dk, OM_akilli, VC_akilli
+python -m tools.ceyrek_karsilastirma --sites 18 19 20 --hedef 2026-12-19 --at 18:00 "2026-12-19 08:00"
+# 15 dk gerçek üretimle karşılaştırma (dosya yoksa uygulamadaki saatlik gerçek kullanılır)
+python -m tools.ceyrek_degerlendirme --gercek ceyrek_gercek.xlsx
+```
+
+
 ### Kar ve buz kuralı (v2.1)
 
 `backend/services/winter_adjustments.py`, saatlik çarpanı panel üzerindeki kar ve kırağı/kırç için
